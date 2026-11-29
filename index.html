@@ -501,6 +501,21 @@ input:focus, textarea:focus {
 .profile-main h1 { font-size: 1.5rem; margin-bottom: .2rem; }
 .profile-bio { margin: 0 0 .4rem; color: var(--muted); }
 .profile-edit { margin-bottom: 1.2rem; }
+
+/* ===== 点赞 / 观看 ===== */
+.work-stats { white-space: nowrap; }
+.work-stats-bar { display: flex; align-items: center; gap: .8rem; margin-bottom: .9rem; }
+.view-note { color: var(--muted); font-size: .8rem; }
+
+/* ===== 主页标签 ===== */
+.profile-tabs { display: flex; gap: .4rem; margin: 0 0 1rem; }
+.tab {
+  padding: .4rem 1.1rem; border-radius: 999px; font: inherit; font-size: .9rem; font-weight: 600;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer;
+}
+.tab.on { background: var(--accent); border-color: var(--accent); color: var(--card); }
+.check { display: flex; align-items: center; gap: .45rem; font-size: .88rem; color: var(--text); }
+.check input { width: 18px; height: 18px; accent-color: var(--dot); }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -781,15 +796,15 @@ input:focus, textarea:focus {
 const MAX_FILES = 200;
 
 const CONFIG = {
-  siteName: 'LuDao文学社',
-  // 例：https://abcdefghijkl.supabase.co
-  supabaseUrl: 'https://kcthejkzkafucfbxsixs.supabase.co',
-  // Supabase 项目设置里那个 anon public key（可以公开，不是密码）
-  supabaseAnonKey: 'sb_publishable_1BmprGWRpClNjXSHVRyO6A_Pwim2lYz',
-  bucket: 'uploads',       // 存文件的 bucket 名称
-  maxFileMB: 25,           // 单个文件大小上限（要和 Supabase 后台设置一致）
-  pollSeconds: 12,         // 多少秒自动刷新一次（让新内容自动出现）
-  pageSize: 30,            // 一次显示多少条
+siteName: 'LuDao文学社',
+// 例：https://abcdefghijkl.supabase.co
+supabaseUrl: 'https://kcthejkzkafucfbxsixs.supabase.co',
+// Supabase 项目设置里那个 anon public key（可以公开，不是密码）
+supabaseAnonKey: 'sb_publishable_1BmprGWRpClNjXSHVRyO6A_Pwim2lYz',
+bucket: 'uploads', // 存文件的 bucket 名称
+maxFileMB: 25, // 单个文件大小上限（要和 Supabase 后台设置一致）
+pollSeconds: 12, // 多少秒自动刷新一次（让新内容自动出现）
+pageSize: 30,// 一次显示多少条
 };
 
 /* ================= 小工具 ================= */
@@ -797,1560 +812,1650 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props || {})) {
-    if (v == null || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'dataset') Object.assign(el.dataset, v);
-    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
-    else if (k === 'text') el.textContent = v;
-    else if (v === true) el.setAttribute(k, '');
-    else el.setAttribute(k, v);
-  }
-  for (const c of children.flat(Infinity)) {
-    if (c == null || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return el;
+const el = document.createElement(tag);
+for (const [k, v] of Object.entries(props || {})) {
+if (v == null || v === false) continue;
+if (k === 'class') el.className = v;
+else if (k === 'dataset') Object.assign(el.dataset, v);
+else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+else if (k === 'text') el.textContent = v;
+else if (v === true) el.setAttribute(k, '');
+else el.setAttribute(k, v);
+}
+for (const c of children.flat(Infinity)) {
+if (c == null || c === false) continue;
+el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+}
+return el;
 }
 
 function store(key, value) {
-  try {
-    if (value === undefined) return localStorage.getItem(key);
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
-  } catch (_) { /* 隐私模式忽略 */ }
-  return null;
+try {
+if (value === undefined) return localStorage.getItem(key);
+if (value === null) localStorage.removeItem(key);
+else localStorage.setItem(key, value);
+} catch (_) { /* 隐私模式忽略 */ }
+return null;
 }
 
 function fmtRel(iso) {
-  if (!iso) return '';
-  const t = new Date(iso).getTime();
-  if (!Number.isFinite(t)) return '';
-  const diff = Math.max(0, Date.now() - t) / 1000;
-  if (diff < 60) return '刚刚';
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
-  if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} 天前`;
-  const d = new Date(t);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+if (!iso) return '';
+const t = new Date(iso).getTime();
+if (!Number.isFinite(t)) return '';
+const diff = Math.max(0, Date.now() - t) / 1000;
+if (diff < 60) return '刚刚';
+if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
+if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} 天前`;
+const d = new Date(t);
+return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function fmtAbs(iso) {
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return '';
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+const d = new Date(iso);
+if (!Number.isFinite(d.getTime())) return '';
+const p = (n) => String(n).padStart(2, '0');
+return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function fmtSize(bytes) {
-  const n = Number(bytes) || 0;
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+const n = Number(bytes) || 0;
+if (n < 1024) return `${n} B`;
+if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
 function extOf(name) {
-  const m = String(name || '').match(/\.([a-z0-9]{1,6})$/i);
-  return m ? m[1].toLowerCase() : 'file';
+const m = String(name || '').match(/\.([a-z0-9]{1,6})$/i);
+return m ? m[1].toLowerCase() : 'file';
 }
 
 function cleanText(s, max) {
-  return String(s == null ? '' : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
+return String(s == null ? '' : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
 }
 
 function nickValue(input) {
-  const v = cleanText(input && input.value, 24) || '匿名';
-  return v;
+const v = cleanText(input && input.value, 24) || '匿名';
+return v;
 }
 
 function uuid() {
-  if (self.crypto && crypto.randomUUID) return crypto.randomUUID();
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
-  });
+if (self.crypto && crypto.randomUUID) return crypto.randomUUID();
+return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+const r = (Math.random() * 16) | 0;
+return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+});
 }
 
 /* ================= 提示 ================= */
 function setBanner(...nodes) {
-  const b = $('#banner');
-  if (!b) return;
-  b.hidden = false;
-  b.replaceChildren(...nodes);
+const b = $('#banner');
+if (!b) return;
+b.hidden = false;
+b.replaceChildren(...nodes);
 }
 
 function clearBanner() {
-  const b = $('#banner');
-  if (b) b.hidden = true;
+const b = $('#banner');
+if (b) b.hidden = true;
 }
 
 let toastTimer = 0;
 function toast(msg, kind) {
-  const el = $('#toast');
-  el.textContent = msg;
-  el.className = 'toast' + (kind ? ' ' + kind : '');
-  el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; }, kind === 'bad' ? 4200 : 2400);
+const el = $('#toast');
+el.textContent = msg;
+el.className = 'toast' + (kind ? ' ' + kind : '');
+el.hidden = false;
+clearTimeout(toastTimer);
+toastTimer = setTimeout(() => { el.hidden = true; }, kind === 'bad' ? 4200 : 2400);
 }
 
 function hint(id, msg, kind) {
-  const el = $('#' + id);
-  if (!el) return;
-  el.textContent = msg || '';
-  el.className = 'hint' + (kind ? ' ' + kind : '');
+const el = $('#' + id);
+if (!el) return;
+el.textContent = msg || '';
+el.className = 'hint' + (kind ? ' ' + kind : '');
 }
 
 /* ================= 状态 ================= */
 const state = {
-  demo: false,
-  route: { name: 'home' },
-  posts: [],
-  files: [],
-  post: null,
-  replies: [],
-  works: [],
-  allFiles: [],
-  tags: [],
-  tagFilter: '',
-  profile: null,
-  profileWorks: [],
-  profiles: {},
-  user: null,
-  authMode: 'login',
-  workTags: [],        // 发布表单里选中的标签
-  adminKey: '',
-  pollTimer: 0,
-  seq: 0,
-  postLimit: CONFIG.pageSize,
-  workLimit: 60,
+demo: false,
+route: { name: 'home' },
+posts: [],
+files: [],
+post: null,
+replies: [],
+works: [],
+allFiles: [],
+tags: [],
+tagFilter: '',
+profile: null,
+profileWorks: [],
+profiles: {},
+profileTab: 'works',
+profileLiked: [],
+likedIds: new Set(),
+viewed: new Set(),
+user: null,
+authMode: 'login',
+workTags: [],// 发布表单里选中的标签
+adminKey: '',
+pollTimer: 0,
+seq: 0,
+postLimit: CONFIG.pageSize,
+workLimit: 60,
 };
 
 function loadUser() {
-  try { return JSON.parse(store('user') || 'null'); } catch (_) { return null; }
+try { return JSON.parse(store('user') || 'null'); } catch (_) { return null; }
 }
 function saveUser() {
-  store('user', state.user ? JSON.stringify(state.user) : null);
+store('user', state.user ? JSON.stringify(state.user) : null);
 }
 
 /* ================= 数据层 ================= */
 function isConfigured() {
-  const u = String(CONFIG.supabaseUrl || '').trim();
-  const k = String(CONFIG.supabaseAnonKey || '').trim();
-  return /^https:\/\/[a-z0-9-]+\.supabase\.(co|in)$/i.test(u.replace(/\/+$/, '')) && !k.startsWith('PASTE') && k.length > 20;
+const u = String(CONFIG.supabaseUrl || '').trim();
+const k = String(CONFIG.supabaseAnonKey || '').trim();
+return /^https:\/\/[a-z0-9-]+\.supabase\.(co|in)$/i.test(u.replace(/\/+$/, '')) && !k.startsWith('PASTE') && k.length > 20;
 }
 
 function baseUrl() {
-  return String(CONFIG.supabaseUrl || '').trim().replace(/\/+$/, '');
+return String(CONFIG.supabaseUrl || '').trim().replace(/\/+$/, '');
 }
 
 function publicUrl2(bucket, path) {
-  const safe = String(path || '').split('/').filter((s) => s && s !== '.' && s !== '..').map(encodeURIComponent).join('/');
-  return `${baseUrl()}/storage/v1/object/public/${bucket}/${safe}`;
+const safe = String(path || '').split('/').filter((s) => s && s !== '.' && s !== '..').map(encodeURIComponent).join('/');
+return `${baseUrl()}/storage/v1/object/public/${bucket}/${safe}`;
 }
 
 function openLightbox(url) {
-  const box = $('#lightbox');
-  $('#lightbox-img').src = url;
-  box.hidden = false;
+const box = $('#lightbox');
+$('#lightbox-img').src = url;
+box.hidden = false;
 }
 
 async function downloadFile(f) {
-  if (f.demo) { toast('演示模式：这是示例文件'); return; }
-  const url = publicUrl(f.path);
-  try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(String(res.status));
-    const blob = await res.blob();
-    const a = h('a', { href: URL.createObjectURL(blob), download: f.name || 'download' });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-  } catch (_) {
-    toast('没能直接下载，长按上面的文件名可以打开原文件');
-  }
+if (f.demo) { toast('演示模式：这是示例文件'); return; }
+const url = publicUrl(f.path);
+try {
+const res = await fetch(url);
+if (!res.ok) throw new Error(String(res.status));
+const blob = await res.blob();
+const a = h('a', { href: URL.createObjectURL(blob), download: f.name || 'download' });
+document.body.append(a);
+a.click();
+a.remove();
+setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+} catch (_) {
+toast('没能直接下载，长按上面的文件名可以打开原文件');
+}
 }
 
 function publicUrl(path) {
-  const safe = String(path || '').split('/').filter((s) => s && s !== '.' && s !== '..').map(encodeURIComponent).join('/');
-  return `${baseUrl()}/storage/v1/object/public/${CONFIG.bucket}/${safe}`;
+const safe = String(path || '').split('/').filter((s) => s && s !== '.' && s !== '..').map(encodeURIComponent).join('/');
+return `${baseUrl()}/storage/v1/object/public/${CONFIG.bucket}/${safe}`;
 }
 
 function authHeaders() {
-  const key = String(CONFIG.supabaseAnonKey).trim();
-  const h = { apikey: key };
-  h.Authorization = 'Bearer ' + (state.user && state.user.jwt ? state.user.jwt : key);
-  return h;
+const key = String(CONFIG.supabaseAnonKey).trim();
+const h = { apikey: key };
+h.Authorization = 'Bearer ' + (state.user && state.user.jwt ? state.user.jwt : key);
+return h;
 }
 
 async function api(path, opts = {}) {
-  const { method = 'GET', body, prefer, headers = {}, timeout = 20000 } = opts;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeout);
-  try {
-    const res = await fetch(baseUrl() + path, {
-      method,
-      signal: ctrl.signal,
-      headers: {
-        ...authHeaders(),
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(prefer ? { Prefer: prefer } : {}),
-        ...headers,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+const { method = 'GET', body, prefer, headers = {}, timeout = 20000 } = opts;
+const ctrl = new AbortController();
+const timer = setTimeout(() => ctrl.abort(), timeout);
+try {
+const res = await fetch(baseUrl() + path, {
+method,
+signal: ctrl.signal,
+headers: {
+...authHeaders(),
+...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+...(prefer ? { Prefer: prefer } : {}),
+...headers,
+},
+body: body === undefined ? undefined : JSON.stringify(body),
+});
 
-    const txt = await res.text();
-    if (!res.ok) {
-      // 登录态过期：试着刷新一次再重试
-      if (res.status === 401 && state.user && state.user.refresh) {
-        const ok = await refreshSession();
-        if (ok) return api(path, opts);
-      }
-      let msg = txt;
-      try {
-        const j = JSON.parse(txt);
-        msg = j.message || j.hint || j.details || txt;
-        if (j.code === '42P01' || j.code === 'PGRST205') msg = '数据库表还没建好，请先执行 supabase-schema.sql';
-        if (j.code === '42501') msg = '数据库权限没开放，请检查 SQL 里的 RLS 策略';
-        if (j.code === 'PGRST301') msg = 'anon key 不对，请重新复制 Supabase 的 anon public key';
-      } catch (_) { /* 保持原文 */ }
-      throw new Error(`${msg || '请求失败'}（${res.status}）`);
-    }
-    if (!txt) return null;
-    try { return JSON.parse(txt); } catch (_) { return null; }
-  } catch (e) {
-    if (e && e.name === 'AbortError') throw new Error('网络超时，稍后再试');
-    throw e;
-  } finally {
-    clearTimeout(timer);
-  }
+const txt = await res.text();
+if (!res.ok) {
+// 登录态过期：试着刷新一次再重试
+if (res.status === 401 && state.user && state.user.refresh) {
+const ok = await refreshSession();
+if (ok) return api(path, opts);
+}
+let msg = txt;
+try {
+const j = JSON.parse(txt);
+msg = j.message || j.hint || j.details || txt;
+if (j.code === '42P01' || j.code === 'PGRST205') msg = '数据库表还没建好，请先执行 supabase-schema.sql';
+if (j.code === '42501') msg = '数据库权限没开放，请检查 SQL 里的 RLS 策略';
+if (j.code === 'PGRST301') msg = 'anon key 不对，请重新复制 Supabase 的 anon public key';
+} catch (_) { /* 保持原文 */ }
+throw new Error(`${msg || '请求失败'}（${res.status}）`);
+}
+if (!txt) return null;
+try { return JSON.parse(txt); } catch (_) { return null; }
+} catch (e) {
+if (e && e.name === 'AbortError') throw new Error('网络超时，稍后再试');
+throw e;
+} finally {
+clearTimeout(timer);
+}
 }
 
 async function dbCounts() {
-  try {
-    return await api('/rest/v1/rpc/site_stats', { method: 'POST', body: {} });
-  } catch (_) {
-    return null;
-  }
+try {
+return await api('/rest/v1/rpc/site_stats', { method: 'POST', body: {} });
+} catch (_) {
+return null;
+}
 }
 
 const DB = {
-  async posts(limit) {
-    return api(`/rest/v1/posts?select=id,nickname,title,body,created_at,is_hidden,replies(count)` +
-      `&is_hidden=eq.false&order=created_at.desc&limit=${limit}`);
-  },
-  async post(id) {
-    const rows = await api(`/rest/v1/posts?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
-    return rows && rows[0] ? rows[0] : null;
-  },
-  async replies(postId) {
-    return api(`/rest/v1/replies?select=*&post_id=eq.${encodeURIComponent(postId)}` +
-      `&is_hidden=eq.false&order=created_at.asc&limit=200`);
-  },
-  async files(limit) {
-    return api(`/rest/v1/files?select=*&is_hidden=eq.false&order=created_at.desc&limit=${limit}`);
-  },
-  async addPost(row) {
-    return api('/rest/v1/posts', { method: 'POST', body: row, prefer: 'return=representation' });
-  },
-  async addReply(row) {
-    return api('/rest/v1/replies', { method: 'POST', body: row, prefer: 'return=representation' });
-  },
-  async addFile(row) {
-    return api('/rest/v1/files', { method: 'POST', body: row, prefer: 'return=representation' });
-  },
-  async rpc(fn, args) {
-    return api('/rest/v1/rpc/' + fn, { method: 'POST', body: args });
-  },
-  async works(tag, limit) {
-    let q = `/rest/v1/works?select=*&is_hidden=eq.false&order=created_at.desc&limit=${limit}`;
-    if (tag) q += `&tags=ov.${encodeURIComponent('{' + tag + '}')}`;
-    return api(q);
-  },
-  async worksByOwner(ownerId, limit) {
-    return api(`/rest/v1/works?select=*&is_hidden=eq.false&owner=eq.${encodeURIComponent(ownerId)}` +
-      `&order=created_at.desc&limit=${limit}`);
-  },
-  async allFiles() {
-    return api(`/rest/v1/files?select=id,name,path,size,mime,batch_id,nickname,description,created_at` +
-      `&is_hidden=eq.false&order=created_at.asc&limit=1000`);
-  },
-  async tags() {
-    return api('/rest/v1/tags?select=name&order=sort.asc');
-  },
-  async profiles(ids) {
-    if (!ids.length) return [];
-    return api(`/rest/v1/profiles?select=*&id=in.(${ids.map(encodeURIComponent).join(',')})&limit=200`);
-  },
-  async profileByNickname(nick) {
-    const rows = await api(`/rest/v1/profiles?select=*&nickname=eq.${encodeURIComponent(nick)}&limit=1`);
-    return rows && rows[0] ? rows[0] : null;
-  },
-  async addWork(row) {
-    return api('/rest/v1/works', { method: 'POST', body: row, prefer: 'return=representation' });
-  },
-  async updateProfile(id, row) {
-    return api(`/rest/v1/profiles?id=eq.${encodeURIComponent(id)}`, {
-      method: 'PATCH', body: row, prefer: 'return=representation',
-    });
-  },
+async posts(limit) {
+return api(`/rest/v1/posts?select=id,nickname,title,body,created_at,is_hidden,replies(count)` +
+`&is_hidden=eq.false&order=created_at.desc&limit=${limit}`);
+},
+async post(id) {
+const rows = await api(`/rest/v1/posts?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
+return rows && rows[0] ? rows[0] : null;
+},
+async replies(postId) {
+return api(`/rest/v1/replies?select=*&post_id=eq.${encodeURIComponent(postId)}` +
+`&is_hidden=eq.false&order=created_at.asc&limit=200`);
+},
+async files(limit) {
+return api(`/rest/v1/files?select=*&is_hidden=eq.false&order=created_at.desc&limit=${limit}`);
+},
+async addPost(row) {
+return api('/rest/v1/posts', { method: 'POST', body: row, prefer: 'return=representation' });
+},
+async addReply(row) {
+return api('/rest/v1/replies', { method: 'POST', body: row, prefer: 'return=representation' });
+},
+async addFile(row) {
+return api('/rest/v1/files', { method: 'POST', body: row, prefer: 'return=representation' });
+},
+async rpc(fn, args) {
+return api('/rest/v1/rpc/' + fn, { method: 'POST', body: args });
+},
+async works(tag, limit) {
+let q = `/rest/v1/works?select=*&is_hidden=eq.false&order=created_at.desc&limit=${limit}`;
+if (tag) q += `&tags=ov.${encodeURIComponent('{' + tag + '}')}`;
+return api(q);
+},
+async worksByOwner(ownerId, limit) {
+return api(`/rest/v1/works?select=*&is_hidden=eq.false&owner=eq.${encodeURIComponent(ownerId)}` +
+`&order=created_at.desc&limit=${limit}`);
+},
+async likeCounts() {
+const rows = await api('/rest/v1/likes?select=work_id&limit=5000');
+const m = new Map();
+(rows || []).forEach((r) => m.set(r.work_id, (m.get(r.work_id) || 0) + 1));
+return m;
+},
+async myLikedIds(uid) {
+const rows = await api(`/rest/v1/likes?select=work_id&user_id=eq.${encodeURIComponent(uid)}&limit=5000`);
+return (rows || []).map((r) => r.work_id);
+},
+async addLike(workId, uid) {
+return api('/rest/v1/likes', { method: 'POST', body: { work_id: workId, user_id: uid }, prefer: 'return=representation' });
+},
+async removeLike(workId, uid) {
+return api(`/rest/v1/likes?work_id=eq.${workId}&user_id=eq.${encodeURIComponent(uid)}`, { method: 'DELETE' });
+},
+async allFiles() {
+return api(`/rest/v1/files?select=id,name,path,size,mime,batch_id,nickname,description,created_at` +
+`&is_hidden=eq.false&order=created_at.asc&limit=1000`);
+},
+async tags() {
+return api('/rest/v1/tags?select=name&order=sort.asc');
+},
+async profiles(ids) {
+if (!ids.length) return [];
+return api(`/rest/v1/profiles?select=*&id=in.(${ids.map(encodeURIComponent).join(',')})&limit=200`);
+},
+async profileByNickname(nick) {
+const rows = await api(`/rest/v1/profiles?select=*&nickname=eq.${encodeURIComponent(nick)}&limit=1`);
+return rows && rows[0] ? rows[0] : null;
+},
+async addWork(row) {
+return api('/rest/v1/works', { method: 'POST', body: row, prefer: 'return=representation' });
+},
+async updateProfile(id, row) {
+return api(`/rest/v1/profiles?id=eq.${encodeURIComponent(id)}`, {
+method: 'PATCH', body: row, prefer: 'return=representation',
+});
+},
 };
 
 function adminCall(fn, args) {
-  return DB.rpc(fn, { ...args, p_key: state.adminKey });
+return DB.rpc(fn, { ...args, p_key: state.adminKey });
 }
 
 /* ================= 上传 ================= */
 function uploadObject(path, file, onProgress, bucket = CONFIG.bucket) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${baseUrl()}/storage/v1/object/${bucket}/${path.split('/').map(encodeURIComponent).join('/')}`);
-    xhr.timeout = 300000;
-    xhr.setRequestHeader('apikey', String(CONFIG.supabaseAnonKey).trim());
-    xhr.setRequestHeader('Authorization', 'Bearer ' + String(CONFIG.supabaseAnonKey).trim());
-    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-    xhr.setRequestHeader('cache-control', 'max-age=31536000');
-    xhr.setRequestHeader('x-upsert', 'false');
-    if (xhr.upload) {
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
-      };
-    }
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText);
-      else reject(new Error(`上传失败（${xhr.status}）：${String(xhr.responseText).slice(0, 200)}`));
-    };
-    xhr.onerror = () => reject(new Error('网络中断，上传没成功'));
-    xhr.ontimeout = () => reject(new Error('上传超时'));
-    xhr.send(file);
-  });
+return new Promise((resolve, reject) => {
+const xhr = new XMLHttpRequest();
+xhr.open('POST', `${baseUrl()}/storage/v1/object/${bucket}/${path.split('/').map(encodeURIComponent).join('/')}`);
+xhr.timeout = 300000;
+xhr.setRequestHeader('apikey', String(CONFIG.supabaseAnonKey).trim());
+xhr.setRequestHeader('Authorization', 'Bearer ' + String(CONFIG.supabaseAnonKey).trim());
+xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+xhr.setRequestHeader('cache-control', 'max-age=31536000');
+xhr.setRequestHeader('x-upsert', 'false');
+if (xhr.upload) {
+xhr.upload.onprogress = (e) => {
+if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+};
+}
+xhr.onload = () => {
+if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText);
+else reject(new Error(`上传失败（${xhr.status}）：${String(xhr.responseText).slice(0, 200)}`));
+};
+xhr.onerror = () => reject(new Error('网络中断，上传没成功'));
+xhr.ontimeout = () => reject(new Error('上传超时'));
+xhr.send(file);
+});
 }
 
 /** 大图先在浏览器里压缩一下，省流量也省空间 */
 async function maybeCompress(file) {
-  const okType = /^image\/(jpeg|png)$/.test(file.type);
-  if (!okType || file.size < 1.2 * 1024 * 1024) return file;
-  try {
-    const bitmap = await createImageBitmap(file);
-    const maxSide = 1920;
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-    if (scale === 1 && file.size < 4 * 1024 * 1024) return file;
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((r) => canvas.toBlob(r, file.type, 0.85));
-    if (blob && blob.size < file.size) {
-      return new File([blob], file.name, { type: file.type });
-    }
-  } catch (_) { /* 压缩失败就用原图 */ }
-  return file;
+const okType = /^image\/(jpeg|png)$/.test(file.type);
+if (!okType || file.size < 1.2 * 1024 * 1024) return file;
+try {
+const bitmap = await createImageBitmap(file);
+const maxSide = 1920;
+const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+if (scale === 1 && file.size < 4 * 1024 * 1024) return file;
+const canvas = document.createElement('canvas');
+canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+const ctx = canvas.getContext('2d');
+ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+const blob = await new Promise((r) => canvas.toBlob(r, file.type, 0.85));
+if (blob && blob.size < file.size) {
+return new File([blob], file.name, { type: file.type });
+}
+} catch (_) { /* 压缩失败就用原图 */ }
+return file;
 }
 
 async function uploadOne(file, nickname, description, batchId, onProgress) {
-  const ready = await maybeCompress(file);
-  const path = `${uuid()}.${extOf(file.name)}`;
-  await uploadObject(path, ready, onProgress);
-  const row = {
-    nickname,
-    description: cleanText(description, 300),
-    name: cleanText(file.name, 200) || '未命名文件',
-    path,
-    size: ready.size,
-    mime: ready.type || 'application/octet-stream',
-  };
-  if (batchId) row.batch_id = batchId;
-  try {
-    await DB.addFile(row);
-  } catch (e) {
-    // 数据库还没加 batch_id 列时，退回普通上传，不让上传失败
-    if (batchId && /batch_id/i.test(e.message)) {
-      delete row.batch_id;
-      await DB.addFile(row);
-    } else {
-      throw e;
-    }
-  }
+const ready = await maybeCompress(file);
+const path = `${uuid()}.${extOf(file.name)}`;
+await uploadObject(path, ready, onProgress);
+const row = {
+nickname,
+description: cleanText(description, 300),
+name: cleanText(file.name, 200) || '未命名文件',
+path,
+size: ready.size,
+mime: ready.type || 'application/octet-stream',
+};
+if (batchId) row.batch_id = batchId;
+try {
+await DB.addFile(row);
+} catch (e) {
+// 数据库还没加 batch_id 列时，退回普通上传，不让上传失败
+if (batchId && /batch_id/i.test(e.message)) {
+delete row.batch_id;
+await DB.addFile(row);
+} else {
+throw e;
+}
+}
 }
 
 /* ================= 渲染：帖子 / 回复 / 文件 ================= */
 function metaRow(...parts) {
-  const bits = parts.filter(Boolean);
-  const el = h('div', { class: 'meta' });
-  bits.forEach((bit, i) => {
-    if (i > 0) el.append(h('span', { class: 'dot', 'aria-hidden': 'true' }, '·'));
-    el.append(bit instanceof Node ? bit : h('span', {}, bit));
-  });
-  return el;
+const bits = parts.filter(Boolean);
+const el = h('div', { class: 'meta' });
+bits.forEach((bit, i) => {
+if (i > 0) el.append(h('span', { class: 'dot', 'aria-hidden': 'true' }, '·'));
+el.append(bit instanceof Node ? bit : h('span', {}, bit));
+});
+return el;
 }
 
 function replyCount(p) {
-  const arr = p.replies;
-  if (Array.isArray(arr) && arr[0] && typeof arr[0].count === 'number') return arr[0].count;
-  return 0;
+const arr = p.replies;
+if (Array.isArray(arr) && arr[0] && typeof arr[0].count === 'number') return arr[0].count;
+return 0;
 }
 
 function postCard(p) {
-  const body = String(p.body || '');
-  const hasTitle = !!(p.title && p.title.trim());
-  const title = hasTitle ? p.title : body.split('\n')[0].slice(0, 40);
-  // 有标题时摘要取正文开头；没标题时跳过已作为标题的第一行
-  const rest = hasTitle ? body : body.split('\n').slice(1).join(' ');
-  const excerpt = rest.replace(/\s+/g, ' ').trim().slice(0, 90);
-  return h('a', { class: 'card post', href: '#/post/' + p.id },
-    h('h3', {}, title || '（无标题）'),
-    excerpt ? h('p', { class: 'excerpt' }, excerpt) : null,
-    metaRow(
-      h('span', {}, p.nickname || '匿名'),
-      h('span', { title: fmtAbs(p.created_at) }, fmtRel(p.created_at)),
-      h('span', {}, `${replyCount(p)} 条回复`),
-    ),
-  );
+const body = String(p.body || '');
+const hasTitle = !!(p.title && p.title.trim());
+const title = hasTitle ? p.title : body.split('\n')[0].slice(0, 40);
+// 有标题时摘要取正文开头；没标题时跳过已作为标题的第一行
+const rest = hasTitle ? body : body.split('\n').slice(1).join(' ');
+const excerpt = rest.replace(/\s+/g, ' ').trim().slice(0, 90);
+return h('a', { class: 'card post', href: '#/post/' + p.id },
+h('h3', {}, title || '（无标题）'),
+excerpt ? h('p', { class: 'excerpt' }, excerpt) : null,
+metaRow(
+h('span', {}, p.nickname || '匿名'),
+h('span', { title: fmtAbs(p.created_at) }, fmtRel(p.created_at)),
+h('span', {}, `${replyCount(p)} 条回复`),
+),
+);
 }
 
 function emptyBox(text) {
-  return h('div', { class: 'empty' }, text);
+return h('div', { class: 'empty' }, text);
 }
 
 function publicAvatar(profile) {
-  return profile && profile.avatar_url ? profile.avatar_url : '';
+return profile && profile.avatar_url ? profile.avatar_url : '';
 }
 
 function filesOfBatch(files, batchId) {
-  return (files || []).filter((f) => f.batch_id === batchId);
+return (files || []).filter((f) => f.batch_id === batchId);
 }
 
 function sortBatchFiles(files) {
-  // 带编号的按编号排（01、02…10），没有编号的（比如「· 现场」）排最后
-  const key = (f) => {
-    const m = String(f.name || '').match(/(\d+)(?=\.[a-z0-9]+$)/i);
-    return m ? [0, Number(m[1]), String(f.name)] : [1, 0, String(f.name)];
-  };
-  return files.slice().sort((a, b) => {
-    const ka = key(a); const kb = key(b);
-    if (ka[0] !== kb[0]) return ka[0] - kb[0];
-    if (ka[1] !== kb[1]) return ka[1] - kb[1];
-    return ka[2].localeCompare(kb[2], 'zh');
-  });
+// 带编号的按编号排（01、02…10），没有编号的（比如「· 现场」）排最后
+const key = (f) => {
+const m = String(f.name || '').match(/(\d+)(?=\.[a-z0-9]+$)/i);
+return m ? [0, Number(m[1]), String(f.name)] : [1, 0, String(f.name)];
+};
+return files.slice().sort((a, b) => {
+const ka = key(a); const kb = key(b);
+if (ka[0] !== kb[0]) return ka[0] - kb[0];
+if (ka[1] !== kb[1]) return ka[1] - kb[1];
+return ka[2].localeCompare(kb[2], 'zh');
+});
 }
 
 function whoEl(owner, profiles) {
-  const author = owner && profiles[owner] ? profiles[owner] : { nickname: 'LuDao文学社', avatar_url: '' };
-  return h('a', { class: 'work-who', href: owner ? '#/u/' + encodeURIComponent(author.nickname) : '#' },
-    author.avatar_url ? h('img', { class: 'who-avatar', src: author.avatar_url, alt: '' }) : null,
-    h('span', {}, author.nickname || 'LuDao文学社'),
-  );
+const author = owner && profiles[owner] ? profiles[owner] : { nickname: 'LuDao文学社', avatar_url: '' };
+return h('a', { class: 'work-who', href: owner ? '#/u/' + encodeURIComponent(author.nickname) : '#' },
+author.avatar_url ? h('img', { class: 'who-avatar', src: author.avatar_url, alt: '' }) : null,
+h('span', {}, author.nickname || 'LuDao文学社'),
+);
 }
 
 function workCard(w, files, profiles) {
-  const batch = sortBatchFiles(filesOfBatch(files, w.batch_id));
-  const cover = batch.find((f) => /^image\//.test(f.mime || '')) || batch[0];
-  const card = h('article', { class: 'card work', onclick: () => openWork(w) });
-  if (cover) {
-    const src = state.demo && cover.url ? cover.url : publicUrl(cover.path);
-    card.append(h('div', { class: 'work-cover' },
-      h('img', { src, alt: w.title || '作品', loading: 'lazy', decoding: 'async' }),
-    ));
-  }
-  const tags = (w.tags || []).slice(0, 4).map((t) => h('span', { class: 'tag' }, '#' + t));
-  if (batch.length) tags.push(h('span', { class: 'tag count' }, batch.length + ' 个附件'));
-  card.append(h('div', { class: 'work-main' },
-    w.title ? h('h3', {}, w.title) : null,
-    w.body ? h('p', { class: 'excerpt' }, w.body) : null,
-    tags.length ? h('div', { class: 'work-tags' }, tags) : null,
-    metaRow(whoEl(w.owner, profiles), h('span', { title: fmtAbs(w.created_at) }, fmtRel(w.created_at))),
-  ));
-  if (state.adminKey) {
-    card.append(h('div', { class: 'admin-bar' },
-      h('button', { class: 'btn small danger', type: 'button', onclick: (e) => { e.stopPropagation(); adminDelete('work', w.id); } }, '删除'),
-    ));
-  }
-  return card;
+const batch = sortBatchFiles(filesOfBatch(files, w.batch_id));
+const cover = batch.find((f) => /^image\//.test(f.mime || '')) || batch[0];
+const card = h('article', { class: 'card work', onclick: () => openWork(w) });
+if (cover) {
+const src = state.demo && cover.url ? cover.url : publicUrl(cover.path);
+card.append(h('div', { class: 'work-cover' },
+h('img', { src, alt: w.title || '作品', loading: 'lazy', decoding: 'async' }),
+));
+}
+const tags = (w.tags || []).slice(0, 4).map((t) => h('span', { class: 'tag' }, '#' + t));
+if (batch.length) tags.push(h('span', { class: 'tag count' }, batch.length + ' 个附件'));
+card.append(h('div', { class: 'work-main' },
+w.title ? h('h3', {}, w.title) : null,
+w.body ? h('p', { class: 'excerpt' }, w.body) : null,
+tags.length ? h('div', { class: 'work-tags' }, tags) : null,
+metaRow(
+whoEl(w.owner, profiles),
+h('span', { title: fmtAbs(w.created_at) }, fmtRel(w.created_at)),
+h('span', { class: 'work-stats' }, `👁 ${w.view_count || 0} · ❤ ${w.like_count || 0}`),
+),
+));
+if (state.adminKey) {
+card.append(h('div', { class: 'admin-bar' },
+h('button', { class: 'btn small danger', type: 'button', onclick: (e) => { e.stopPropagation(); adminDelete('work', w.id); } }, '删除'),
+));
+}
+return card;
 }
 
 function renderPosts(target, posts, emptyText) {
-  const sig = 'p|' + (state.adminKey ? 'A' : '') + '|' + (emptyText || '') + '|'
-    + posts.map((p) => `${p.id}:${replyCount(p)}`).join(',');
-  if (target.__sig === sig) return;
-  target.__sig = sig;
-  target.replaceChildren();
-  if (!posts.length) {
-    target.append(emptyBox(emptyText || '还没有人发帖。来当第一个吧 👋'));
-    return;
-  }
-  posts.forEach((p) => target.append(postCard(p)));
+const sig = 'p|' + (state.adminKey ? 'A' : '') + '|' + (emptyText || '') + '|'
++ posts.map((p) => `${p.id}:${replyCount(p)}`).join(',');
+if (target.__sig === sig) return;
+target.__sig = sig;
+target.replaceChildren();
+if (!posts.length) {
+target.append(emptyBox(emptyText || '还没有人发帖。来当第一个吧 👋'));
+return;
+}
+posts.forEach((p) => target.append(postCard(p)));
 }
 
 function renderWorks(target, works, files, profiles, emptyText) {
-  const sig = 'w|' + (state.adminKey ? 'A' : '') + '|' + (emptyText || '') + '|'
-    + works.map((w) => w.id + ':' + filesOfBatch(files, w.batch_id).length).join(',');
-  if (target.__sig === sig) return;
-  target.__sig = sig;
-  target.replaceChildren();
-  if (!works.length) {
-    target.append(emptyBox(emptyText || '还没有任何作品，做第一个发布的人吧'));
-    return;
-  }
-  works.forEach((w) => target.append(workCard(w, files, profiles)));
+const sig = 'w|' + (state.adminKey ? 'A' : '') + '|' + (emptyText || '') + '|'
++ works.map((w) => w.id + ':' + filesOfBatch(files, w.batch_id).length).join(',');
+if (target.__sig === sig) return;
+target.__sig = sig;
+target.replaceChildren();
+if (!works.length) {
+target.append(emptyBox(emptyText || '还没有任何作品，做第一个发布的人吧'));
+return;
+}
+works.forEach((w) => target.append(workCard(w, files, profiles)));
 }
 
 function renderTagbar() {
-  const bar = $('#tagbar');
-  if (!bar) return;
-  bar.replaceChildren();
-  bar.append(h('button', {
-    class: 'chip' + (state.tagFilter === '' ? ' on' : ''),
-    type: 'button',
-    onclick: () => { state.tagFilter = ''; refreshWorks(); },
-  }, '全部'));
-  (state.tags || []).forEach((t) => {
-    bar.append(h('button', {
-      class: 'chip' + (state.tagFilter === t.name ? ' on' : ''),
-      type: 'button',
-      onclick: () => { state.tagFilter = state.tagFilter === t.name ? '' : t.name; refreshWorks(); },
-    }, '#' + t.name));
-  });
+const bar = $('#tagbar');
+if (!bar) return;
+bar.replaceChildren();
+bar.append(h('button', {
+class: 'chip' + (state.tagFilter === '' ? ' on' : ''),
+type: 'button',
+onclick: () => { state.tagFilter = ''; refreshWorks(); },
+}, '全部'));
+(state.tags || []).forEach((t) => {
+bar.append(h('button', {
+class: 'chip' + (state.tagFilter === t.name ? ' on' : ''),
+type: 'button',
+onclick: () => { state.tagFilter = state.tagFilter === t.name ? '' : t.name; refreshWorks(); },
+}, '#' + t.name));
+});
 }
 
 function renderTagPicker() {
-  const box = $('#tag-picker');
-  if (!box) return;
-  box.replaceChildren();
-  (state.tags || []).forEach((t) => {
-    const on = state.workTags.includes(t.name);
-    box.append(h('button', {
-      class: 'chip pick' + (on ? ' on' : ''),
-      type: 'button',
-      onclick: () => {
-        if (on) state.workTags = state.workTags.filter((x) => x !== t.name);
-        else if (state.workTags.length < 6) state.workTags.push(t.name);
-        renderTagPicker();
-      },
-    }, '#' + t.name));
-  });
+const box = $('#tag-picker');
+if (!box) return;
+box.replaceChildren();
+(state.tags || []).forEach((t) => {
+const on = state.workTags.includes(t.name);
+box.append(h('button', {
+class: 'chip pick' + (on ? ' on' : ''),
+type: 'button',
+onclick: () => {
+if (on) state.workTags = state.workTags.filter((x) => x !== t.name);
+else if (state.workTags.length < 6) state.workTags.push(t.name);
+renderTagPicker();
+},
+}, '#' + t.name));
+});
 }
 
 function openWork(w) {
-  const view = $('#work-view');
-  $('#work-title').textContent = w.title || '（无标题）';
-  $('#work-subtitle').textContent = w.subtitle || '';
-  $('#work-subtitle').hidden = !w.subtitle;
-  const author = w.owner && state.profiles[w.owner] ? state.profiles[w.owner] : { nickname: 'LuDao文学社', avatar_url: '', bio: '' };
-  $('#work-author').replaceChildren(
-    author.avatar_url ? h('img', { class: 'who-avatar lg', src: author.avatar_url, alt: '' }) : null,
-    h('div', {},
-      h('div', { class: 'work-who-name' }, author.nickname || 'LuDao文学社'),
-      h('div', { class: 'work-who-bio' }, author.bio || ''),
-    ),
-  );
-  $('#work-body').replaceChildren();
-  $('#work-body').hidden = !w.body;
-  if (w.body) $('#work-body').append(h('div', { class: 'content' }, w.body));
-  $('#work-tags').replaceChildren(...((w.tags || []).map((t) => h('span', { class: 'tag' }, '#' + t))));
-  const attach = $('#work-attach');
-  attach.replaceChildren();
-  const batch = sortBatchFiles(filesOfBatch(state.allFiles, w.batch_id));
-  batch.forEach((f) => {
-    if (/^image\//.test(f.mime || '')) {
-      const url = state.demo && f.url ? f.url : publicUrl(f.path);
-      const img = h('img', { src: url, alt: f.name || '图片', loading: 'lazy', decoding: 'async' });
-      img.addEventListener('click', () => openLightbox(url));
-      attach.append(img);
-    } else {
-      attach.append(h('div', { class: 'batch-row' },
-        h('span', {}, f.name || '文件'),
-        h('button', { class: 'btn small', type: 'button', onclick: () => downloadFile(f) }, '下载'),
-      ));
-    }
-  });
-  view.hidden = false;
-  document.body.style.overflow = 'hidden';
+const view = $('#work-view');
+$('#work-title').textContent = w.title || '（无标题）';
+$('#work-subtitle').textContent = w.subtitle || '';
+$('#work-subtitle').hidden = !w.subtitle;
+const author = w.owner && state.profiles[w.owner] ? state.profiles[w.owner] : { nickname: 'LuDao文学社', avatar_url: '', bio: '' };
+$('#work-author').replaceChildren(
+author.avatar_url ? h('img', { class: 'who-avatar lg', src: author.avatar_url, alt: '' }) : null,
+h('div', {},
+h('div', { class: 'work-who-name' }, author.nickname || 'LuDao文学社'),
+h('div', { class: 'work-who-bio' }, author.bio || ''),
+),
+);
+$('#work-body').replaceChildren();
+$('#work-body').hidden = !w.body;
+if (w.body) $('#work-body').append(h('div', { class: 'content' }, w.body));
+$('#work-tags').replaceChildren(...((w.tags || []).map((t) => h('span', { class: 'tag' }, '#' + t))));
+
+// 观看计数：每次打开 +1（本会话内去重）
+if (!state.viewed.has(w.id)) {
+state.viewed.add(w.id);
+w.view_count = (w.view_count || 0) + 1;
+if (!state.demo) DB.rpc('work_viewed', { p_work_id: w.id }).catch(() => {});
+}
+const liked = state.likedIds.has(w.id);
+const statsBox = h('div', { class: 'work-stats-bar' },
+h('button', { class: 'btn small' + (liked ? ' primary' : ''), type: 'button', onclick: () => toggleLike(w) },
+(liked ? '❤ ' : '♡ ') + (w.like_count || 0)),
+h('span', { class: 'view-note' }, `👁 ${w.view_count || 0} 次观看`),
+);
+$('#work-tags').after(statsBox);
+const attach = $('#work-attach');
+attach.replaceChildren();
+const batch = sortBatchFiles(filesOfBatch(state.allFiles, w.batch_id));
+batch.forEach((f) => {
+if (/^image\//.test(f.mime || '')) {
+const url = state.demo && f.url ? f.url : publicUrl(f.path);
+const img = h('img', { src: url, alt: f.name || '图片', loading: 'lazy', decoding: 'async' });
+img.addEventListener('click', () => openLightbox(url));
+attach.append(img);
+} else {
+attach.append(h('div', { class: 'batch-row' },
+h('span', {}, f.name || '文件'),
+h('button', { class: 'btn small', type: 'button', onclick: () => downloadFile(f) }, '下载'),
+));
+}
+});
+view.hidden = false;
+document.body.style.overflow = 'hidden';
+}
+
+async function toggleLike(w) {
+if (!state.user) { toast('点赞需要先登录', 'bad'); openAuth('login'); return; }
+if (state.demo) { toast('演示模式：连上数据库后就能点赞', 'bad'); return; }
+const liked = state.likedIds.has(w.id);
+try {
+if (liked) {
+await DB.removeLike(w.id, state.user.id);
+state.likedIds.delete(w.id);
+w.like_count = Math.max(0, (w.like_count || 1) - 1);
+} else {
+await DB.addLike(w.id, state.user.id);
+state.likedIds.add(w.id);
+w.like_count = (w.like_count || 0) + 1;
+}
+// 更新卡片与详情里的数字
+if (state.route.name === 'works' || state.route.name === 'home') refreshWorks();
+openWork(w);
+} catch (e) { toast(friendlyError(e), 'bad'); }
 }
 
 function closeWork() {
-  const view = $('#work-view');
-  if (!view || view.hidden) return;
-  view.hidden = true;
-  document.body.style.overflow = '';
+const view = $('#work-view');
+if (!view || view.hidden) return;
+view.hidden = true;
+document.body.style.overflow = '';
 }
 
 function renderProfile(prof) {
-  const head = $('#profile-head');
+const head = $('#profile-head');
+const list = $('#profile-works');
+head.replaceChildren();
+list.replaceChildren();
+
+const isMe = state.route.nick === 'me';
+if (!prof) {
+head.append(emptyBox(isMe ? '还没登录。点右上角「登录」，就能有自己的主页。' : '没有找到这个名字的作者，会不会记错了？'));
+return;
+}
+
+head.append(h('div', { class: 'profile-card card' },
+h('div', { class: 'profile-row' },
+h('img', { class: 'profile-avatar', src: prof.avatar_url || '', alt: '' }),
+h('div', { class: 'profile-main' },
+h('h1', {}, prof.nickname || ''),
+h('p', { class: 'profile-bio' }, prof.bio || '还没有写个性签名。'),
+h('p', { class: 'sub' }, (state.profileWorks || []).length + ' 篇作品'),
+),
+),
+));
+
+if (isMe && state.user) {
+head.append(h('div', { class: 'card form profile-edit' },
+h('label', { class: 'field' },
+h('span', {}, '个性签名'),
+h('input', { type: 'text', id: 'bio-input', maxlength: 120, placeholder: '写一句关于你的话', value: prof.bio || '' }),
+),
+h('label', { class: 'check' },
+h('input', { type: 'checkbox', id: 'private-likes-input' }),
+' 我喜欢的作品只给自己看',
+),
+h('div', { class: 'row' },
+h('label', { class: 'field' },
+h('span', {}, '头像'),
+h('input', { type: 'file', id: 'avatar-input', accept: 'image/*' }),
+),
+h('div', { class: 'form-foot' },
+h('button', { class: 'btn primary', type: 'button', id: 'profile-save' }, '保存'),
+),
+),
+));
+$('#private-likes-input').checked = !!prof.private_likes;
+$('#profile-save').addEventListener('click', saveProfile);
+$('#avatar-input').addEventListener('change', uploadAvatar);
+}
+
+// 作品 / 喜欢 两个标签
+head.append(h('div', { class: 'profile-tabs' },
+h('button', { class: 'tab' + (state.profileTab === 'works' ? ' on' : ''), type: 'button', onclick: () => setProfileTab('works') }, '作品'),
+h('button', { class: 'tab' + (state.profileTab === 'likes' ? ' on' : ''), type: 'button', onclick: () => setProfileTab('likes') }, '喜欢'),
+));
+
+renderProfileList();
+}
+
+async function setProfileTab(tab) {
+  state.profileTab = tab;
+  if (tab === 'likes' && state.profile) {
+    const rows = state.demo ? DEMO.works : (await DB.rpc('my_liked_works', { p_owner: state.profile.id }) || []);
+    (rows || []).forEach((w) => { w.like_count = (state.likeMap && state.likeMap.get(w.id)) || 0; });
+    state.profileLiked = rows || [];
+  }
+  renderProfile(state.profile);
+}
+
+function renderProfileList() {
   const list = $('#profile-works');
-  head.replaceChildren();
-  list.replaceChildren();
-
-  const isMe = state.route.nick === 'me';
-  if (!prof) {
-    head.append(emptyBox(isMe ? '还没登录。点右上角「登录」，就能有自己的主页。' : '没有找到这个名字的作者，会不会记错了？'));
-    return;
+  if (!list) return;
+  list.__sig = null; // 清掉防闪烁缓存，保证切换标签后一定重画
+  if (state.profileTab === 'likes') {
+    renderWorks(list, state.profileLiked || [], state.allFiles, state.profiles, '还没有喜欢过任何作品。');
+  } else {
+    renderWorks(list, state.profileWorks || [], state.allFiles, state.profiles, '还没有发表过作品，等你写下第一篇。');
   }
-
-  head.append(h('div', { class: 'profile-card card' },
-    h('div', { class: 'profile-row' },
-      h('img', { class: 'profile-avatar', src: prof.avatar_url || '', alt: '' }),
-      h('div', { class: 'profile-main' },
-        h('h1', {}, prof.nickname || ''),
-        h('p', { class: 'profile-bio' }, prof.bio || '还没有写个性签名。'),
-        h('p', { class: 'sub' }, (state.profileWorks || []).length + ' 篇作品'),
-      ),
-    ),
-  ));
-
-  if (isMe && state.user) {
-    head.append(h('div', { class: 'card form profile-edit' },
-      h('label', { class: 'field' },
-        h('span', {}, '个性签名'),
-        h('input', { type: 'text', id: 'bio-input', maxlength: 120, placeholder: '写一句关于你的话', value: prof.bio || '' }),
-      ),
-      h('div', { class: 'row' },
-        h('label', { class: 'field' },
-          h('span', {}, '头像'),
-          h('input', { type: 'file', id: 'avatar-input', accept: 'image/*' }),
-        ),
-        h('div', { class: 'form-foot' },
-          h('button', { class: 'btn primary', type: 'button', id: 'profile-save' }, '保存'),
-        ),
-      ),
-    ));
-    $('#profile-save').addEventListener('click', saveProfile);
-    $('#avatar-input').addEventListener('change', uploadAvatar);
-  }
-
-  const works = state.profileWorks || [];
-  renderWorks(list, works, state.allFiles, state.profiles, prof.bio
-    ? '还没有发表过作品，等你写下第一篇。'
-    : '还没有发表过作品，等你写下第一篇。');
 }
 
 async function saveProfile() {
-  const bio = cleanText($('#bio-input').value, 120);
-  try {
-    await DB.updateProfile(state.user.id, { bio });
-    state.user.bio = bio;
-    saveUser();
-    toast('签名已保存', 'good');
-  } catch (e) { toast(friendlyError(e), 'bad'); }
+const bio = cleanText($('#bio-input').value, 120);
+const privateLikes = !!$('#private-likes-input').checked;
+try {
+await DB.updateProfile(state.user.id, { bio, private_likes: privateLikes });
+state.user.bio = bio;
+state.user.private_likes = privateLikes;
+saveUser();
+toast('已保存', 'good');
+} catch (e) { toast(friendlyError(e), 'bad'); }
 }
 
 async function uploadAvatar(e) {
-  const file = e.currentTarget.files && e.currentTarget.files[0];
-  if (!file) return;
-  if (!/^image\//.test(file.type || '')) { toast('请选一张图片', 'bad'); return; }
-  const ready = await maybeCompress(file);
-  const path = 'avatars/' + state.user.id + '-' + Date.now() + '.jpg';
-  try {
-    await uploadObject(path, ready, () => {}, 'avatars');
-    const url = publicUrl2('avatars', path);
-    await DB.updateProfile(state.user.id, { avatar_url: url });
-    state.user.avatar = url;
-    saveUser();
-    renderUser();
-    toast('头像已更新', 'good');
-    refreshProfile();
-  } catch (err) { toast(friendlyError(err), 'bad'); }
+const file = e.currentTarget.files && e.currentTarget.files[0];
+if (!file) return;
+if (!/^image\//.test(file.type || '')) { toast('请选一张图片', 'bad'); return; }
+const ready = await maybeCompress(file);
+const path = 'avatars/' + state.user.id + '-' + Date.now() + '.jpg';
+try {
+await uploadObject(path, ready, () => {}, 'avatars');
+const url = publicUrl2('avatars', path);
+await DB.updateProfile(state.user.id, { avatar_url: url });
+state.user.avatar = url;
+saveUser();
+renderUser();
+toast('头像已更新', 'good');
+refreshProfile();
+} catch (err) { toast(friendlyError(err), 'bad'); }
 }
 
 function renderStats(counts) {
-  const box = $('#stats');
-  if (!box) return;
-  box.replaceChildren();
-  const val = (n) => (counts && Number.isFinite(Number(n)) ? String(n) : '—');
-  const add = (label, value) => box.append(h('li', {}, h('strong', {}, value), label));
-  add('条帖子', val(counts && counts.posts));
-  add('个文件', val(counts && counts.files));
-  add('已用空间', counts && Number.isFinite(Number(counts.bytes)) ? fmtSize(counts.bytes) : '—');
+const box = $('#stats');
+if (!box) return;
+box.replaceChildren();
+const val = (n) => (counts && Number.isFinite(Number(n)) ? String(n) : '—');
+const add = (label, value) => box.append(h('li', {}, h('strong', {}, value), label));
+add('条帖子', val(counts && counts.posts));
+add('个文件', val(counts && counts.files));
+add('已用空间', counts && Number.isFinite(Number(counts.bytes)) ? fmtSize(counts.bytes) : '—');
 }
 
 function renderDetail() {
-  const box = $('#post-detail');
-  const p = state.post;
-  box.replaceChildren();
-  if (!p) {
-    box.append(emptyBox('这条帖子不存在，或者已经被删掉了。'));
-    $('#reply-list').replaceChildren();
-    $('#reply-count').textContent = '';
-    $('#reply-form').hidden = true;
-    return;
-  }
-  $('#reply-form').hidden = false;
-  box.append(
-    h('h1', {}, p.title && p.title.trim() ? p.title : '（无标题）'),
-    metaRow(h('span', {}, p.nickname || '匿名'), h('span', { title: fmtAbs(p.created_at) }, fmtRel(p.created_at))),
-    h('div', { class: 'content' }, p.body || ''),
-  );
-  if (state.adminKey) {
-    box.append(h('div', { class: 'admin-bar' },
-      h('button', { class: 'btn small danger', type: 'button', onclick: () => adminHide('post', p.id, true) }, '隐藏这条帖子'),
-      h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete('post', p.id) }, '删除'),
-    ));
-  }
+const box = $('#post-detail');
+const p = state.post;
+box.replaceChildren();
+if (!p) {
+box.append(emptyBox('这条帖子不存在，或者已经被删掉了。'));
+$('#reply-list').replaceChildren();
+$('#reply-count').textContent = '';
+$('#reply-form').hidden = true;
+return;
+}
+$('#reply-form').hidden = false;
+box.append(
+h('h1', {}, p.title && p.title.trim() ? p.title : '（无标题）'),
+metaRow(h('span', {}, p.nickname || '匿名'), h('span', { title: fmtAbs(p.created_at) }, fmtRel(p.created_at))),
+h('div', { class: 'content' }, p.body || ''),
+);
+if (state.adminKey) {
+box.append(h('div', { class: 'admin-bar' },
+h('button', { class: 'btn small danger', type: 'button', onclick: () => adminHide('post', p.id, true) }, '隐藏这条帖子'),
+h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete('post', p.id) }, '删除'),
+));
+}
 
-  $('#reply-count').textContent = `(${state.replies.length})`;
-  const list = $('#reply-list');
-  list.replaceChildren();
-  if (!state.replies.length) {
-    list.append(emptyBox('还没有回复。'));
-  } else {
-    state.replies.forEach((r) => {
-      const card = h('div', { class: 'card reply' },
-        h('div', { class: 'who' }, r.nickname || '匿名'),
-        h('div', { class: 'content' }, r.body || ''),
-        h('div', { class: 'meta' }, h('span', { title: fmtAbs(r.created_at) }, fmtRel(r.created_at))),
-      );
-      if (state.adminKey) {
-        card.append(h('div', { class: 'admin-bar' },
-          h('button', { class: 'btn small danger', type: 'button', onclick: () => adminHide('reply', r.id, true) }, '隐藏'),
-          h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete('reply', r.id) }, '删除'),
-        ));
-      }
-      list.append(card);
-    });
-  }
+$('#reply-count').textContent = `(${state.replies.length})`;
+const list = $('#reply-list');
+list.replaceChildren();
+if (!state.replies.length) {
+list.append(emptyBox('还没有回复。'));
+} else {
+state.replies.forEach((r) => {
+const card = h('div', { class: 'card reply' },
+h('div', { class: 'who' }, r.nickname || '匿名'),
+h('div', { class: 'content' }, r.body || ''),
+h('div', { class: 'meta' }, h('span', { title: fmtAbs(r.created_at) }, fmtRel(r.created_at))),
+);
+if (state.adminKey) {
+card.append(h('div', { class: 'admin-bar' },
+h('button', { class: 'btn small danger', type: 'button', onclick: () => adminHide('reply', r.id, true) }, '隐藏'),
+h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete('reply', r.id) }, '删除'),
+));
+}
+list.append(card);
+});
+}
 }
 
 /* ================= 管理 ================= */
 async function enterAdmin() {
-  if (state.adminKey) {
-    state.adminKey = '';
-    toast('已退出管理模式');
-    rerender();
-    return;
-  }
-  if (state.demo) { toast('演示模式不能管理，连上数据库后才行', 'bad'); return; }
-  const key = prompt('输入管理密码（在数据库里设置的那个）：');
-  if (!key) return;
-  try {
-    const ok = await DB.rpc('admin_check', { p_key: key });
-    if (ok === true) {
-      state.adminKey = key;
-      toast('已进入管理模式', 'good');
-      rerender();
-    } else {
-      toast('密码不对', 'bad');
-    }
-  } catch (e) {
-    toast(friendlyError(e), 'bad');
-  }
+if (state.adminKey) {
+state.adminKey = '';
+toast('已退出管理模式');
+rerender();
+return;
+}
+if (state.demo) { toast('演示模式不能管理，连上数据库后才行', 'bad'); return; }
+const key = prompt('输入管理密码（在数据库里设置的那个）：');
+if (!key) return;
+try {
+const ok = await DB.rpc('admin_check', { p_key: key });
+if (ok === true) {
+state.adminKey = key;
+toast('已进入管理模式', 'good');
+rerender();
+} else {
+toast('密码不对', 'bad');
+}
+} catch (e) {
+toast(friendlyError(e), 'bad');
+}
 }
 
 async function adminHide(kind, id, hidden) {
-  try {
-    await adminCall('admin_set_hidden', { p_kind: kind, p_id: id, p_hidden: hidden });
-    toast(hidden ? '已隐藏' : '已恢复', 'good');
-    rerender();
-  } catch (e) { toast(friendlyError(e), 'bad'); }
+try {
+await adminCall('admin_set_hidden', { p_kind: kind, p_id: id, p_hidden: hidden });
+toast(hidden ? '已隐藏' : '已恢复', 'good');
+rerender();
+} catch (e) { toast(friendlyError(e), 'bad'); }
 }
 
 async function adminDelete(kind, id) {
-  if (!confirm('确定删除？删掉就找不回来了。')) return;
-  try {
-    await adminCall('admin_delete', { p_kind: kind, p_id: id });
-    toast('已删除', 'good');
-    if (kind === 'post' && state.route.name === 'post') {
-      location.hash = '#/community';
-    } else {
-      rerender();
-    }
-  } catch (e) { toast(friendlyError(e), 'bad'); }
+if (!confirm('确定删除？删掉就找不回来了。')) return;
+try {
+await adminCall('admin_delete', { p_kind: kind, p_id: id });
+toast('已删除', 'good');
+if (kind === 'post' && state.route.name === 'post') {
+location.hash = '#/community';
+} else {
+rerender();
+}
+} catch (e) { toast(friendlyError(e), 'bad'); }
 }
 
 /* ================= 演示数据 ================= */
 function demoImage(c1, c2, label) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480">
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/>
-    </linearGradient></defs>
-    <rect width="640" height="480" fill="url(#g)"/>
-    <text x="320" y="250" font-family="sans-serif" font-size="34" fill="rgba(255,255,255,.92)"
-      text-anchor="middle">${label}</text>
-  </svg>`;
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/>
+</linearGradient></defs>
+<rect width="640" height="480" fill="url(#g)"/>
+<text x="320" y="250" font-family="sans-serif" font-size="34" fill="rgba(255,255,255,.92)"
+text-anchor="middle">${label}</text>
+</svg>`;
+return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
 const DEMO = {
-  posts: [
-    { id: 3, nickname: '站长', title: '欢迎来到我的小站', body: '这里可以随便发点什么。\n不需要注册，填个昵称就能说话，别人也能回你。\n\n上传文件在「文件」那一页，图片可以直接在线看。', created_at: new Date(Date.now() - 1000 * 60 * 12).toISOString(), replies: [{ count: 2 }] },
-    { id: 2, nickname: '小林', title: '周末拍的照片放上来了', body: '拍得一般，随便看看。下次想去海边。', created_at: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(), replies: [{ count: 0 }] },
-    { id: 1, nickname: '路过的', title: '', body: '第一次来，这个站看起来挺清爽的。请问文件能存多久？', created_at: new Date(Date.now() - 1000 * 60 * 60 * 26).toISOString(), replies: [{ count: 1 }] },
-  ],
-  replies: {
-    3: [
-      { id: 1, post_id: 3, nickname: '小林', body: '界面挺好看的，手机上用着舒服。', created_at: new Date(Date.now() - 1000 * 60 * 8).toISOString() },
-      { id: 2, post_id: 3, nickname: '站长', body: '有问题直接在这里说就行。', created_at: new Date(Date.now() - 1000 * 60 * 5).toISOString() },
-    ],
-    1: [
-      { id: 3, post_id: 1, nickname: '站长', body: '只要不删就一直都在。', created_at: new Date(Date.now() - 1000 * 60 * 60 * 20).toISOString() },
-    ],
-    2: [],
-  },
-  files: [
-    { id: 4, batch_id: 'demo-1', nickname: '小林', description: '示例图片', name: '示例照片-01.jpg', path: 'demo-1.jpg', size: 428_000, mime: 'image/jpeg', created_at: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(), demo: true, url: demoImage('#f6a5b8', '#c56cf0', '示例图片') },
-    { id: 3, batch_id: 'demo-1', nickname: '小林', description: '', name: '示例照片-02.jpg', path: 'demo-2.jpg', size: 512_000, mime: 'image/jpeg', created_at: new Date(Date.now() - 1000 * 60 * 60 * 4).toISOString(), demo: true, url: demoImage('#4facfe', '#00c6fb', '示例图片') },
-    { id: 2, batch_id: 'demo-1', nickname: '站长', description: '压缩包里是几份常用表格', name: '常用表格.zip', path: 'demo-3.zip', size: 1_860_000, mime: 'application/zip', created_at: new Date(Date.now() - 1000 * 60 * 60 * 22).toISOString(), demo: true },
-    { id: 1, batch_id: 'demo-1', nickname: '站长', description: '使用方法说明', name: '使用说明.pdf', path: 'demo-4.pdf', size: 96_000, mime: 'application/pdf', created_at: new Date(Date.now() - 1000 * 60 * 60 * 30).toISOString(), demo: true },
-  ],
-  tags: ['摄影', '随笔', '文学性文本', '当代艺术', '诗歌', '日常', '校园'],
-  works: [
-    { id: 2, owner: null, batch_id: null, title: '', subtitle: '', body: '纯文字作品示例。没有附件也可以发布，标签贴了「随笔」。文字、照片、视频、文件，都可以放在这里。', tags: ['随笔', '日常'], is_hidden: false, created_at: new Date(Date.now() - 1000 * 60 * 60 * 9).toISOString() },
-    { id: 1, owner: null, batch_id: 'demo-1', title: '示例作品：两张照片', subtitle: '', body: '这是一条演示作品，带了两个附件。点开卡片能看到正文、标签和全部附件。', tags: ['摄影', '日常'], is_hidden: false, created_at: new Date(Date.now() - 1000 * 60 * 60 * 6).toISOString() },
-  ],
+posts: [
+{ id: 3, nickname: '站长', title: '欢迎来到我的小站', body: '这里可以随便发点什么。\n不需要注册，填个昵称就能说话，别人也能回你。\n\n上传文件在「文件」那一页，图片可以直接在线看。', created_at: new Date(Date.now() - 1000 * 60 * 12).toISOString(), replies: [{ count: 2 }] },
+{ id: 2, nickname: '小林', title: '周末拍的照片放上来了', body: '拍得一般，随便看看。下次想去海边。', created_at: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(), replies: [{ count: 0 }] },
+{ id: 1, nickname: '路过的', title: '', body: '第一次来，这个站看起来挺清爽的。请问文件能存多久？', created_at: new Date(Date.now() - 1000 * 60 * 60 * 26).toISOString(), replies: [{ count: 1 }] },
+],
+replies: {
+3: [
+{ id: 1, post_id: 3, nickname: '小林', body: '界面挺好看的，手机上用着舒服。', created_at: new Date(Date.now() - 1000 * 60 * 8).toISOString() },
+{ id: 2, post_id: 3, nickname: '站长', body: '有问题直接在这里说就行。', created_at: new Date(Date.now() - 1000 * 60 * 5).toISOString() },
+],
+1: [
+{ id: 3, post_id: 1, nickname: '站长', body: '只要不删就一直都在。', created_at: new Date(Date.now() - 1000 * 60 * 60 * 20).toISOString() },
+],
+2: [],
+},
+files: [
+{ id: 4, batch_id: 'demo-1', nickname: '小林', description: '示例图片', name: '示例照片-01.jpg', path: 'demo-1.jpg', size: 428_000, mime: 'image/jpeg', created_at: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(), demo: true, url: demoImage('#f6a5b8', '#c56cf0', '示例图片') },
+{ id: 3, batch_id: 'demo-1', nickname: '小林', description: '', name: '示例照片-02.jpg', path: 'demo-2.jpg', size: 512_000, mime: 'image/jpeg', created_at: new Date(Date.now() - 1000 * 60 * 60 * 4).toISOString(), demo: true, url: demoImage('#4facfe', '#00c6fb', '示例图片') },
+{ id: 2, batch_id: 'demo-1', nickname: '站长', description: '压缩包里是几份常用表格', name: '常用表格.zip', path: 'demo-3.zip', size: 1_860_000, mime: 'application/zip', created_at: new Date(Date.now() - 1000 * 60 * 60 * 22).toISOString(), demo: true },
+{ id: 1, batch_id: 'demo-1', nickname: '站长', description: '使用方法说明', name: '使用说明.pdf', path: 'demo-4.pdf', size: 96_000, mime: 'application/pdf', created_at: new Date(Date.now() - 1000 * 60 * 60 * 30).toISOString(), demo: true },
+],
+tags: ['摄影', '随笔', '文学性文本', '当代艺术', '诗歌', '日常', '校园'],
+works: [
+{ id: 2, owner: null, batch_id: null, title: '', subtitle: '', body: '纯文字作品示例。没有附件也可以发布，标签贴了「随笔」。文字、照片、视频、文件，都可以放在这里。', tags: ['随笔', '日常'], is_hidden: false, created_at: new Date(Date.now() - 1000 * 60 * 60 * 9).toISOString() },
+{ id: 1, owner: null, batch_id: 'demo-1', title: '示例作品：两张照片', subtitle: '', body: '这是一条演示作品，带了两个附件。点开卡片能看到正文、标签和全部附件。', tags: ['摄影', '日常'], is_hidden: false, created_at: new Date(Date.now() - 1000 * 60 * 60 * 6).toISOString() },
+],
 };
 
 /* ================= 取数据 ================= */
 async function loadPosts(limit) {
-  if (state.demo) return DEMO.posts.slice(0, limit);
-  return DB.posts(limit);
+if (state.demo) return DEMO.posts.slice(0, limit);
+return DB.posts(limit);
 }
 
 async function loadFiles(limit) {
-  if (state.demo) return DEMO.files.slice(0, limit);
-  return DB.files(limit);
+if (state.demo) return DEMO.files.slice(0, limit);
+return DB.files(limit);
 }
 
 function demoCounts() {
-  return {
-    posts: DEMO.posts.length,
-    files: DEMO.files.length,
-    bytes: DEMO.files.reduce((s, f) => s + (f.size || 0), 0),
-  };
+return {
+posts: DEMO.posts.length,
+files: DEMO.files.length,
+bytes: DEMO.files.reduce((s, f) => s + (f.size || 0), 0),
+};
 }
 
 function friendlyError(e) {
-  const msg = (e && e.message) || String(e);
-  if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) {
-    return '连不上服务器：检查手机网络，或 Supabase 网址是否填对';
-  }
-  return msg;
+const msg = (e && e.message) || String(e);
+if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) {
+return '连不上服务器：检查手机网络，或 Supabase 网址是否填对';
+}
+return msg;
 }
 
 /* ================= 认证 ================= */
 function internalEmail(account) {
-  return String(account).toLowerCase().trim() + '@user.ludao.local';
+return String(account).toLowerCase().trim() + '@user.ludao.local';
 }
 
 async function refreshSession() {
-  if (!state.user || !state.user.refresh) return false;
-  try {
-    const r = await fetch(baseUrl() + '/auth/v1/token?grant_type=refresh_token', {
-      method: 'POST',
-      headers: { apikey: String(CONFIG.supabaseAnonKey).trim(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: state.user.refresh }),
-    });
-    if (!r.ok) return false;
-    const j = await r.json();
-    if (!j.access_token) return false;
-    state.user.jwt = j.access_token;
-    state.user.refresh = j.refresh_token || state.user.refresh;
-    saveUser();
-    return true;
-  } catch (_) { return false; }
+if (!state.user || !state.user.refresh) return false;
+try {
+const r = await fetch(baseUrl() + '/auth/v1/token?grant_type=refresh_token', {
+method: 'POST',
+headers: { apikey: String(CONFIG.supabaseAnonKey).trim(), 'Content-Type': 'application/json' },
+body: JSON.stringify({ refresh_token: state.user.refresh }),
+});
+if (!r.ok) return false;
+const j = await r.json();
+if (!j.access_token) return false;
+state.user.jwt = j.access_token;
+state.user.refresh = j.refresh_token || state.user.refresh;
+saveUser();
+return true;
+} catch (_) { return false; }
 }
 
 async function doAuthLogin(account, password) {
-  const email = String(account).includes('@')
-    ? String(account).toLowerCase().trim()
-    : internalEmail(account);
-  const r = await fetch(baseUrl() + '/auth/v1/token?grant_type=password', {
-    method: 'POST',
-    headers: { apikey: String(CONFIG.supabaseAnonKey).trim(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const msg = j.msg || j.error_description || '登录失败，稍后再试';
-    if (r.status === 400) throw new Error('账号或密码不对，再试一次');
-    throw new Error(msg);
-  }
-  // 拿资料表里的昵称/签名/头像（刚注册可能还没有，用 metadata 兜底）
-  let nickname = (j.user && j.user.user_metadata && j.user.user_metadata.nickname) || '';
-  let bio = '';
-  let avatar = '';
-  try {
-    const rows = await api(`/rest/v1/profiles?select=*&id=eq.${encodeURIComponent(j.user.id)}&limit=1`);
-    if (rows && rows[0]) {
-      nickname = rows[0].nickname || nickname;
-      bio = rows[0].bio || '';
-      avatar = rows[0].avatar_url || '';
-    }
-  } catch (_) { /* 资料表不存在时兜底 */ }
-  state.user = {
-    jwt: j.access_token,
-    refresh: j.refresh_token,
-    id: j.user.id,
-    email: j.user.email,
-    nickname,
-    bio,
-    avatar,
-  };
-  saveUser();
-  renderUser();
+const email = String(account).includes('@')
+? String(account).toLowerCase().trim()
+: internalEmail(account);
+const r = await fetch(baseUrl() + '/auth/v1/token?grant_type=password', {
+method: 'POST',
+headers: { apikey: String(CONFIG.supabaseAnonKey).trim(), 'Content-Type': 'application/json' },
+body: JSON.stringify({ email, password }),
+});
+const j = await r.json().catch(() => ({}));
+if (!r.ok) {
+const msg = j.msg || j.error_description || '登录失败，稍后再试';
+if (r.status === 400) throw new Error('账号或密码不对，再试一次');
+throw new Error(msg);
+}
+// 拿资料表里的昵称/签名/头像（刚注册可能还没有，用 metadata 兜底）
+let nickname = (j.user && j.user.user_metadata && j.user.user_metadata.nickname) || '';
+let bio = '';
+let avatar = '';
+try {
+const rows = await api(`/rest/v1/profiles?select=*&id=eq.${encodeURIComponent(j.user.id)}&limit=1`);
+if (rows && rows[0]) {
+nickname = rows[0].nickname || nickname;
+bio = rows[0].bio || '';
+avatar = rows[0].avatar_url || '';
+}
+} catch (_) { /* 资料表不存在时兜底 */ }
+state.user = {
+jwt: j.access_token,
+refresh: j.refresh_token,
+id: j.user.id,
+email: j.user.email,
+nickname,
+bio,
+avatar,
+};
+saveUser();
+renderUser();
 }
 
 async function doAuthRegister(account, password, emailOpt) {
-  const nickname = cleanText(account, 24);
-  const err = await DB.rpc('register_user', {
-    p_nickname: nickname,
-    p_email: cleanText(emailOpt, 128),
-    p_password: password,
-  });
-  if (err && err.error) throw new Error(err.error);
+const nickname = cleanText(account, 24);
+const err = await DB.rpc('register_user', {
+p_nickname: nickname,
+p_email: cleanText(emailOpt, 128),
+p_password: password,
+});
+if (err && err.error) throw new Error(err.error);
 }
 
 function openAuth(mode) {
-  state.authMode = mode;
-  const sheet = $('#auth-sheet');
-  const isReg = mode === 'register';
-  $('#auth-title').textContent = isReg ? '注册' : '登录';
-  $('#auth-email-row').hidden = !isReg;
-  $('#auth-password2-row').hidden = !isReg;
-  $('#auth-switch').textContent = isReg ? '已有账号？去登录' : '没有账号？去注册';
-  $('#auth-submit').textContent = isReg ? '注册' : '登录';
-  $('#auth-hint').textContent = '';
-  $('#auth-form').reset();
-  sheet.hidden = false;
-  document.body.style.overflow = 'hidden';
+state.authMode = mode;
+const sheet = $('#auth-sheet');
+const isReg = mode === 'register';
+$('#auth-title').textContent = isReg ? '注册' : '登录';
+$('#auth-email-row').hidden = !isReg;
+$('#auth-password2-row').hidden = !isReg;
+$('#auth-switch').textContent = isReg ? '已有账号？去登录' : '没有账号？去注册';
+$('#auth-submit').textContent = isReg ? '注册' : '登录';
+$('#auth-hint').textContent = '';
+$('#auth-form').reset();
+sheet.hidden = false;
+document.body.style.overflow = 'hidden';
 }
 
 function closeAuth() {
-  $('#auth-sheet').hidden = true;
-  document.body.style.overflow = '';
+$('#auth-sheet').hidden = true;
+document.body.style.overflow = '';
 }
 
 async function submitAuth(e) {
-  e.preventDefault();
-  const form = e.currentTarget;
-  const account = cleanText(form.elements.account.value, 64);
-  const password = form.elements.password.value || '';
-  const hint = (m, kind) => hint2('auth-hint', m, kind);
+e.preventDefault();
+const form = e.currentTarget;
+const account = cleanText(form.elements.account.value, 64);
+const password = form.elements.password.value || '';
+const hint = (m, kind) => hint2('auth-hint', m, kind);
 
-  if (!account) return hint('先填账号', 'bad');
-  if (password.length < 8) return hint('密码太短了，至少 8 位', 'bad');
+if (!account) return hint('先填账号', 'bad');
+if (password.length < 8) return hint('密码太短了，至少 8 位', 'bad');
 
-  if (state.authMode === 'register') {
-    const email = cleanText(form.elements.email.value, 128);
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return hint('邮箱格式好像不太对，再检查一下？', 'bad');
-    if (form.elements.password2.value !== password) return hint('两次输入的密码不一样，再对一遍', 'bad');
-  }
+if (state.authMode === 'register') {
+const email = cleanText(form.elements.email.value, 128);
+if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return hint('邮箱格式好像不太对，再检查一下？', 'bad');
+if (form.elements.password2.value !== password) return hint('两次输入的密码不一样，再对一遍', 'bad');
+}
 
-  const btn = $('#auth-submit');
-  setBusy(btn, true, '稍等…');
-  hint('');
-  try {
-    if (state.authMode === 'register') {
-      await doAuthRegister(account, password, form.elements.email.value || '');
-      await doAuthLogin(account, password);
-      toast('注册成功，去写第一篇作品吧', 'good');
-    } else {
-      await doAuthLogin(account, password);
-      toast('欢迎回来，继续写吧', 'good');
-    }
-    closeAuth();
-  } catch (err) {
-    hint(friendlyError(err), 'bad');
-  } finally {
-    setBusy(btn, false);
-  }
+const btn = $('#auth-submit');
+setBusy(btn, true, '稍等…');
+hint('');
+try {
+if (state.authMode === 'register') {
+await doAuthRegister(account, password, form.elements.email.value || '');
+await doAuthLogin(account, password);
+toast('注册成功，去写第一篇作品吧', 'good');
+} else {
+await doAuthLogin(account, password);
+toast('欢迎回来，继续写吧', 'good');
+}
+closeAuth();
+} catch (err) {
+hint(friendlyError(err), 'bad');
+} finally {
+setBusy(btn, false);
+}
 }
 
 function logout() {
-  state.user = null;
-  saveUser();
-  renderUser();
-  toast('已退出登录，随时回来');
-  if (state.route.name === 'profile' && state.route.nick === 'me') {
-    location.hash = '#/';
-  }
+state.user = null;
+saveUser();
+renderUser();
+toast('已退出登录，随时回来');
+if (state.route.name === 'profile' && state.route.nick === 'me') {
+location.hash = '#/';
+}
 }
 
 function renderUser() {
-  const btn = $('#login-btn');
-  const chip = $('#user-chip');
-  if (!btn || !chip) return;
-  if (state.user) {
-    btn.hidden = true;
-    chip.hidden = false;
-    chip.href = '#/me';
-    $('#user-chip-name').textContent = state.user.nickname || '我';
-    $('#user-chip-avatar').src = state.user.avatar || '';
-  } else {
-    btn.hidden = false;
-    chip.hidden = true;
-  }
+const btn = $('#login-btn');
+const chip = $('#user-chip');
+if (!btn || !chip) return;
+if (state.user) {
+btn.hidden = true;
+chip.hidden = false;
+chip.href = '#/me';
+$('#user-chip-name').textContent = state.user.nickname || '我';
+$('#user-chip-avatar').src = state.user.avatar || '';
+} else {
+btn.hidden = false;
+chip.hidden = true;
+}
 }
 
 function hint2(id, msg, kind) {
-  const el = $('#' + id);
-  if (!el) return;
-  el.textContent = msg || '';
-  el.className = 'hint' + (kind ? ' ' + kind : '');
+const el = $('#' + id);
+if (!el) return;
+el.textContent = msg || '';
+el.className = 'hint' + (kind ? ' ' + kind : '');
 }
 
 /* ================= 路由 ================= */
 function safeDecode(s) {
-  try { return decodeURIComponent(s); } catch (_) { return s; }
+try { return decodeURIComponent(s); } catch (_) { return s; }
 }
 
 function parseHash() {
-  const raw = location.hash.replace(/^#\/?/, '');
-  const parts = raw.split('/').filter(Boolean).map(safeDecode);
-  if (!parts.length) return { name: 'home' };
-  if (parts[0] === 'post' && parts[1]) return { name: 'post', id: parts[1] };
-  if (parts[0] === 'u' && parts[1]) return { name: 'profile', nick: parts[1] };
-  if (parts[0] === 'me') return { name: 'profile', nick: 'me' };
-  if (['community', 'works', 'about'].includes(parts[0])) return { name: parts[0] };
-  return { name: 'home' };
+const raw = location.hash.replace(/^#\/?/, '');
+const parts = raw.split('/').filter(Boolean).map(safeDecode);
+if (!parts.length) return { name: 'home' };
+if (parts[0] === 'post' && parts[1]) return { name: 'post', id: parts[1] };
+if (parts[0] === 'u' && parts[1]) return { name: 'profile', nick: parts[1] };
+if (parts[0] === 'me') return { name: 'profile', nick: 'me' };
+if (['community', 'works', 'about'].includes(parts[0])) return { name: parts[0] };
+return { name: 'home' };
 }
 
 const VIEW_LABEL = { home: '', community: '社区', works: '作品', profile: '个人主页', about: '关于' };
 
 async function fetchWorksData(tag, limit) {
-  if (state.demo) return { works: DEMO.works.slice(0, limit), files: DEMO.files, profiles: {} };
-  const [works, files] = await Promise.all([DB.works(tag, limit), DB.allFiles()]);
-  const owners = [...new Set((works || []).map((w) => w.owner).filter(Boolean))];
-  const profs = await DB.profiles(owners);
-  const profiles = {};
-  (profs || []).forEach((p) => { profiles[p.id] = p; });
-  return { works: works || [], files: files || [], profiles };
+if (state.demo) return { works: DEMO.works.slice(0, limit), files: DEMO.files, profiles: {} };
+const [works, files, likeMap] = await Promise.all([DB.works(tag, limit), DB.allFiles(), DB.likeCounts()]);
+const owners = [...new Set((works || []).map((w) => w.owner).filter(Boolean))];
+const profs = await DB.profiles(owners);
+const profiles = {};
+(profs || []).forEach((p) => { profiles[p.id] = p; });
+(works || []).forEach((w) => { w.like_count = likeMap.get(w.id) || 0; });
+return { works: works || [], files: files || [], profiles };
 }
 
 async function refreshHome(seq = state.seq) {
-  const [wd, posts] = await Promise.all([fetchWorksData('', 6), loadPosts(5)]);
-  if (seq !== state.seq) return;
-  state.works = wd.works;
-  state.allFiles = wd.files;
-  state.profiles = wd.profiles;
-  state.posts = posts;
-  renderWorks($('#home-files'), wd.works, wd.files, wd.profiles, '还没有人发布作品');
-  renderPosts($('#home-posts'), posts, '还没有人发帖');
-  if (state.demo) {
-    renderStats(demoCounts());
-    return;
-  }
-  const counts = await dbCounts();
-  if (seq !== state.seq) return;
-  renderStats(counts);
+const [wd, posts] = await Promise.all([fetchWorksData('', 6), loadPosts(5)]);
+if (seq !== state.seq) return;
+state.works = wd.works;
+state.allFiles = wd.files;
+state.profiles = wd.profiles;
+state.posts = posts;
+renderWorks($('#home-files'), wd.works, wd.files, wd.profiles, '还没有人发布作品');
+renderPosts($('#home-posts'), posts, '还没有人发帖');
+if (state.demo) {
+renderStats(demoCounts());
+return;
+}
+const counts = await dbCounts();
+if (seq !== state.seq) return;
+renderStats(counts);
 }
 
 async function refreshCommunity(seq = state.seq) {
-  const posts = await loadPosts(state.postLimit);
-  if (seq !== state.seq) return;
-  state.posts = posts;
-  const list = $('#post-list');
-  renderPosts(list, posts);
-  const more = moreButton(list, 'post-more', () => {
-    state.postLimit += CONFIG.pageSize;
-    refreshCommunity();
-  });
-  more.hidden = posts.length < state.postLimit;
-  await refreshHidden(seq);
+const posts = await loadPosts(state.postLimit);
+if (seq !== state.seq) return;
+state.posts = posts;
+const list = $('#post-list');
+renderPosts(list, posts);
+const more = moreButton(list, 'post-more', () => {
+state.postLimit += CONFIG.pageSize;
+refreshCommunity();
+});
+more.hidden = posts.length < state.postLimit;
+await refreshHidden(seq);
 }
 
 async function refreshWorks(seq = state.seq) {
-  const wd = await fetchWorksData(state.tagFilter, state.workLimit);
-  if (seq !== state.seq) return;
-  state.works = wd.works;
-  state.allFiles = wd.files;
-  state.profiles = wd.profiles;
-  const list = $('#work-list');
-  renderWorks(list, wd.works, wd.files, wd.profiles);
-  const more = moreButton(list, 'work-more', () => {
-    state.workLimit += 60;
-    refreshWorks();
-  });
-  more.hidden = wd.works.length < state.workLimit;
-  await refreshHidden(seq);
+const wd = await fetchWorksData(state.tagFilter, state.workLimit);
+if (seq !== state.seq) return;
+state.works = wd.works;
+state.allFiles = wd.files;
+state.profiles = wd.profiles;
+const list = $('#work-list');
+renderWorks(list, wd.works, wd.files, wd.profiles);
+const more = moreButton(list, 'work-more', () => {
+state.workLimit += 60;
+refreshWorks();
+});
+more.hidden = wd.works.length < state.workLimit;
+await refreshHidden(seq);
 }
 
 async function refreshProfile(seq = state.seq) {
-  const nick = state.route.nick === 'me' ? (state.user && state.user.nickname) : state.route.nick;
-  if (!nick) {
-    state.profile = null;
-    state.profileWorks = [];
-    if (seq === state.seq) renderProfile(null);
-    return;
-  }
-  let prof = null;
-  let works = [];
-  let profiles = {};
-  if (state.demo) {
-    prof = { id: 'demo', nickname: nick, bio: '在文字与影像之间散步', avatar_url: '' };
-    works = DEMO.works;
-    profiles = { demo: prof };
-  } else {
-    prof = await DB.profileByNickname(nick);
-    if (seq !== state.seq) return;
-    if (prof) {
-      works = await DB.worksByOwner(prof.id, 100);
-      profiles = { [prof.id]: prof };
-    }
-  }
-  if (seq !== state.seq) return;
-  state.profile = prof;
-  state.profileWorks = works || [];
-  state.profiles = profiles;
-  renderProfile(prof);
-  document.title = (prof ? prof.nickname : '个人主页') + ' · ' + CONFIG.siteName;
+const nick = state.route.nick === 'me' ? (state.user && state.user.nickname) : state.route.nick;
+if (!nick) {
+state.profile = null;
+state.profileWorks = [];
+if (seq === state.seq) renderProfile(null);
+return;
+}
+let prof = null;
+let works = [];
+let profiles = {};
+if (state.demo) {
+prof = { id: 'demo', nickname: nick, bio: '在文字与影像之间散步', avatar_url: '' };
+works = DEMO.works;
+profiles = { demo: prof };
+} else {
+prof = await DB.profileByNickname(nick);
+if (seq !== state.seq) return;
+if (prof) {
+works = await DB.worksByOwner(prof.id, 100);
+profiles = { [prof.id]: prof };
+}
+}
+if (seq !== state.seq) return;
+state.profile = prof;
+state.profileWorks = works || [];
+state.profiles = profiles;
+renderProfile(prof);
+document.title = (prof ? prof.nickname : '个人主页') + ' · ' + CONFIG.siteName;
 }
 
 /** 「加载更多」按钮：内容超过一屏时出现，点一次多加载一页 */
 function moreButton(container, id, onClick) {
-  let btn = document.getElementById(id);
-  if (!btn) {
-    btn = h('button', { id, class: 'btn ghost more-btn', type: 'button' }, '加载更多');
-    btn.addEventListener('click', onClick);
-    container.after(btn);
-  }
-  return btn;
+let btn = document.getElementById(id);
+if (!btn) {
+btn = h('button', { id, class: 'btn ghost more-btn', type: 'button' }, '加载更多');
+btn.addEventListener('click', onClick);
+container.after(btn);
+}
+return btn;
 }
 
 /** 管理员模式下的「已隐藏」列表 */
 async function refreshHidden(seq = state.seq) {
-  const areas = $$('.hidden-area');
-  if (!state.adminKey || state.demo) {
-    areas.forEach((a) => { a.hidden = true; });
-    return;
-  }
-  let data = null;
-  try {
-    data = await DB.rpc('admin_hidden_items', { p_key: state.adminKey });
-  } catch (_) {
-    return;
-  }
-  if (seq !== state.seq) return;
-  const groups = [
-    ['post', '帖子', (data && data.posts) || []],
-    ['reply', '回复', (data && data.replies) || []],
-    ['work', '作品', (data && data.works) || []],
-    ['file', '文件', (data && data.files) || []],
-  ];
-  const total = groups.reduce((n, g) => n + g[2].length, 0);
+const areas = $$('.hidden-area');
+if (!state.adminKey || state.demo) {
+areas.forEach((a) => { a.hidden = true; });
+return;
+}
+let data = null;
+try {
+data = await DB.rpc('admin_hidden_items', { p_key: state.adminKey });
+} catch (_) {
+return;
+}
+if (seq !== state.seq) return;
+const groups = [
+['post', '帖子', (data && data.posts) || []],
+['reply', '回复', (data && data.replies) || []],
+['work', '作品', (data && data.works) || []],
+['file', '文件', (data && data.files) || []],
+];
+const total = groups.reduce((n, g) => n + g[2].length, 0);
 
-  areas.forEach((area) => {
-    const list = area.querySelector('.hidden-list');
-    list.replaceChildren();
-    area.hidden = total === 0;
-    if (!total) return;
-    groups.forEach(([kind, label, rows]) => rows.forEach((row) => list.append(hiddenRow(kind, label, row))));
-  });
+areas.forEach((area) => {
+const list = area.querySelector('.hidden-list');
+list.replaceChildren();
+area.hidden = total === 0;
+if (!total) return;
+groups.forEach(([kind, label, rows]) => rows.forEach((row) => list.append(hiddenRow(kind, label, row))));
+});
 }
 
 function hiddenRow(kind, label, row) {
-  const title = row.title || row.name || (row.body || '').slice(0, 30) || '（无内容）';
-  const sub = kind === 'reply'
-    ? `帖子 #${row.post_id}：${row.body || ''}`
-    : (row.body || row.description || '');
-  return h('div', { class: 'card hidden-item' },
-    h('span', { class: 'kind' }, label),
-    h('div', { class: 'text' }, h('b', {}, title), h('span', {}, sub)),
-    h('div', { class: 'actions' },
-      kind === 'file' ? null : h('button', { class: 'btn small', type: 'button', onclick: () => adminHide(kind, row.id, false) }, '恢复'),
-      h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete(kind, row.id) }, '删除'),
-    ),
-  );
+const title = row.title || row.name || (row.body || '').slice(0, 30) || '（无内容）';
+const sub = kind === 'reply'
+? `帖子 #${row.post_id}：${row.body || ''}`
+: (row.body || row.description || '');
+return h('div', { class: 'card hidden-item' },
+h('span', { class: 'kind' }, label),
+h('div', { class: 'text' }, h('b', {}, title), h('span', {}, sub)),
+h('div', { class: 'actions' },
+kind === 'file' ? null : h('button', { class: 'btn small', type: 'button', onclick: () => adminHide(kind, row.id, false) }, '恢复'),
+h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete(kind, row.id) }, '删除'),
+),
+);
 }
 
 async function refreshPost(id, seq = state.seq) {
-  let post = null;
-  let replies = [];
-  if (state.demo) {
-    post = DEMO.posts.find((p) => String(p.id) === String(id)) || null;
-    replies = (DEMO.replies[id] || []).slice();
-  } else {
-    post = await DB.post(id);
-    if (seq !== state.seq) return;
-    replies = post ? await DB.replies(id) : [];
-  }
-  if (seq !== state.seq) return;
-  state.post = post;
-  state.replies = replies;
-  renderDetail();
-  if (post && state.route.name === 'post' && String(state.route.id) === String(id)) {
-    document.title = `${post.title || (post.body || '').slice(0, 20) || '帖子'} · ${CONFIG.siteName}`;
-  }
+let post = null;
+let replies = [];
+if (state.demo) {
+post = DEMO.posts.find((p) => String(p.id) === String(id)) || null;
+replies = (DEMO.replies[id] || []).slice();
+} else {
+post = await DB.post(id);
+if (seq !== state.seq) return;
+replies = post ? await DB.replies(id) : [];
+}
+if (seq !== state.seq) return;
+state.post = post;
+state.replies = replies;
+renderDetail();
+if (post && state.route.name === 'post' && String(state.route.id) === String(id)) {
+document.title = `${post.title || (post.body || '').slice(0, 20) || '帖子'} · ${CONFIG.siteName}`;
+}
 }
 
 function showRoute(name) {
-  $$('.view').forEach((v) => { v.hidden = v.id !== 'view-' + name; });
-  $$('.nav a').forEach((a) => {
-    if (a.dataset.nav === name) a.setAttribute('aria-current', 'page');
-    else a.removeAttribute('aria-current');
-  });
-  document.title = VIEW_LABEL[name] ? `${VIEW_LABEL[name]} · ${CONFIG.siteName}` : CONFIG.siteName;
+$$('.view').forEach((v) => { v.hidden = v.id !== 'view-' + name; });
+$$('.nav a').forEach((a) => {
+if (a.dataset.nav === name) a.setAttribute('aria-current', 'page');
+else a.removeAttribute('aria-current');
+});
+document.title = VIEW_LABEL[name] ? `${VIEW_LABEL[name]} · ${CONFIG.siteName}` : CONFIG.siteName;
 }
 
 function refreshRoute(r, seq) {
-  if (seq !== state.seq) return Promise.resolve();
-  if (r.name === 'home') return refreshHome(seq);
-  if (r.name === 'community') return refreshCommunity(seq);
-  if (r.name === 'works') return refreshWorks(seq);
-  if (r.name === 'profile') return refreshProfile(seq);
-  if (r.name === 'post') return refreshPost(r.id, seq);
-  return Promise.resolve();
+if (seq !== state.seq) return Promise.resolve();
+if (r.name === 'home') return refreshHome(seq);
+if (r.name === 'community') return refreshCommunity(seq);
+if (r.name === 'works') return refreshWorks(seq);
+if (r.name === 'profile') return refreshProfile(seq);
+if (r.name === 'post') return refreshPost(r.id, seq);
+return Promise.resolve();
 }
 
 async function handleRoute(opts = {}) {
-  const r = parseHash();
-  const seq = ++state.seq;
-  state.route = r;
-  showRoute(r.name);
-  if (opts.scroll !== false) window.scrollTo(0, 0);
-  startPolling();
+const r = parseHash();
+const seq = ++state.seq;
+state.route = r;
+showRoute(r.name);
+if (opts.scroll !== false) window.scrollTo(0, 0);
+startPolling();
 
-  try {
-    await refreshRoute(r, seq);
-    if (seq === state.seq && !state.demo) clearBanner();
-  } catch (e) {
-    if (seq !== state.seq) return;
-    setBanner(
-      h('strong', {}, '连不上数据服务：'),
-      friendlyError(e) + ' ',
-      h('button', {
-        class: 'link',
-        type: 'button',
-        onclick: () => handleRoute(),
-      }, '重试'),
-    );
-    if (r.name === 'home') {
-      renderWorks($('#home-files'), [], [], {}, '加载失败，检查网络后点上面的「重试」');
-      renderPosts($('#home-posts'), [], '加载失败，检查网络后点上面的「重试」');
-    }
-  }
+try {
+await refreshRoute(r, seq);
+if (seq === state.seq && !state.demo) clearBanner();
+} catch (e) {
+if (seq !== state.seq) return;
+setBanner(
+h('strong', {}, '连不上数据服务：'),
+friendlyError(e) + ' ',
+h('button', {
+class: 'link',
+type: 'button',
+onclick: () => handleRoute(),
+}, '重试'),
+);
+if (r.name === 'home') {
+renderWorks($('#home-files'), [], [], {}, '加载失败，检查网络后点上面的「重试」');
+renderPosts($('#home-posts'), [], '加载失败，检查网络后点上面的「重试」');
+}
+}
 }
 
 function startPolling() {
-  clearInterval(state.pollTimer);
-  if (state.demo) return;
-  state.pollTimer = setInterval(() => {
-    if (document.hidden) return;
-    // 用当前路由和当前序号静默刷新；如果期间用户切了页面，旧结果会被丢掉
-    const r = state.route;
-    const seq = state.seq;
-    Promise.resolve()
-      .then(() => refreshRoute(r, seq))
-      .catch(() => { /* 自动刷新失败不打扰用户 */ });
-  }, Math.max(5, CONFIG.pollSeconds) * 1000);
+clearInterval(state.pollTimer);
+if (state.demo) return;
+state.pollTimer = setInterval(() => {
+if (document.hidden) return;
+// 用当前路由和当前序号静默刷新；如果期间用户切了页面，旧结果会被丢掉
+const r = state.route;
+const seq = state.seq;
+Promise.resolve()
+.then(() => refreshRoute(r, seq))
+.catch(() => { /* 自动刷新失败不打扰用户 */ });
+}, Math.max(5, CONFIG.pollSeconds) * 1000);
 }
 
 /* ================= 交互：发帖 / 回复 / 上传 ================= */
 function setBusy(btn, busy, label) {
-  if (busy) {
-    btn.dataset.old = btn.textContent;
-    btn.textContent = label || '处理中…';
-    btn.disabled = true;
-  } else {
-    btn.textContent = btn.dataset.old || btn.textContent;
-    btn.disabled = false;
-  }
+if (busy) {
+btn.dataset.old = btn.textContent;
+btn.textContent = label || '处理中…';
+btn.disabled = true;
+} else {
+btn.textContent = btn.dataset.old || btn.textContent;
+btn.disabled = false;
+}
 }
 
 function cooldownOk(key, seconds) {
-  const last = Number(store(key) || 0);
-  return Date.now() - last > seconds * 1000;
+const last = Number(store(key) || 0);
+return Date.now() - last > seconds * 1000;
 }
 
 let posting = false;
 
 async function submitPost(e) {
-  e.preventDefault();
-  if (posting) return;
-  const form = e.currentTarget;
-  const btn = $('#post-submit');
-  const body = cleanText(form.elements.body.value, 8000);
-  const title = cleanText(form.elements.title.value, 120);
-  const nickname = nickValue(form.elements.nickname);
+e.preventDefault();
+if (posting) return;
+const form = e.currentTarget;
+const btn = $('#post-submit');
+const body = cleanText(form.elements.body.value, 8000);
+const title = cleanText(form.elements.title.value, 120);
+const nickname = nickValue(form.elements.nickname);
 
-  if (form.elements.website && form.elements.website.value) return; // 机器人
-  if (!body) { hint('post-hint', '内容不能为空', 'bad'); return; }
-  if (state.demo) { toast('演示模式：连上数据库后就能真的发帖', 'bad'); return; }
-  if (!cooldownOk('cooldown_post', 15)) { hint('post-hint', '刚发过了，等十几秒再发吧', 'bad'); return; }
+if (form.elements.website && form.elements.website.value) return; // 机器人
+if (!body) { hint('post-hint', '内容不能为空', 'bad'); return; }
+if (state.demo) { toast('演示模式：连上数据库后就能真的发帖', 'bad'); return; }
+if (!cooldownOk('cooldown_post', 15)) { hint('post-hint', '刚发过了，等十几秒再发吧', 'bad'); return; }
 
-  setBusy(btn, true, '发布中…');
-  hint('post-hint', '');
-  posting = true;
-  try {
-    await DB.addPost({ nickname, title, body });
-    store('nick', nickname);
-    store('cooldown_post', String(Date.now()));
-    form.elements.body.value = '';
-    form.elements.title.value = '';
-    await refreshCommunity();
-    toast('发布成功', 'good');
-  } catch (err) {
-    hint('post-hint', friendlyError(err), 'bad');
-  } finally {
-    posting = false;
-    setBusy(btn, false);
-  }
+setBusy(btn, true, '发布中…');
+hint('post-hint', '');
+posting = true;
+try {
+await DB.addPost({ nickname, title, body });
+store('nick', nickname);
+store('cooldown_post', String(Date.now()));
+form.elements.body.value = '';
+form.elements.title.value = '';
+await refreshCommunity();
+toast('发布成功', 'good');
+} catch (err) {
+hint('post-hint', friendlyError(err), 'bad');
+} finally {
+posting = false;
+setBusy(btn, false);
+}
 }
 
 async function submitReply(e) {
-  e.preventDefault();
-  const form = e.currentTarget;
-  const btn = $('#reply-submit');
-  const body = cleanText(form.elements.body.value, 4000);
-  const nickname = nickValue(form.elements.nickname);
-  const postId = Number(state.route.id);
+e.preventDefault();
+const form = e.currentTarget;
+const btn = $('#reply-submit');
+const body = cleanText(form.elements.body.value, 4000);
+const nickname = nickValue(form.elements.nickname);
+const postId = Number(state.route.id);
 
-  if (form.elements.website && form.elements.website.value) return;
-  if (!Number.isInteger(postId) || postId <= 0) { hint('reply-hint', '帖子地址不对，返回列表重新进入', 'bad'); return; }
-  if (!body) { hint('reply-hint', '内容不能为空', 'bad'); return; }
-  if (state.demo) { toast('演示模式：连上数据库后就能回复', 'bad'); return; }
+if (form.elements.website && form.elements.website.value) return;
+if (!Number.isInteger(postId) || postId <= 0) { hint('reply-hint', '帖子地址不对，返回列表重新进入', 'bad'); return; }
+if (!body) { hint('reply-hint', '内容不能为空', 'bad'); return; }
+if (state.demo) { toast('演示模式：连上数据库后就能回复', 'bad'); return; }
 
-  setBusy(btn, true, '发送中…');
-  hint('reply-hint', '');
-  try {
-    await DB.addReply({ post_id: postId, nickname, body });
-    store('nick', nickname);
-    form.elements.body.value = '';
-    await refreshPost(postId);
-    toast('已回复', 'good');
-  } catch (err) {
-    hint('reply-hint', friendlyError(err), 'bad');
-  } finally {
-    setBusy(btn, false);
-  }
+setBusy(btn, true, '发送中…');
+hint('reply-hint', '');
+try {
+await DB.addReply({ post_id: postId, nickname, body });
+store('nick', nickname);
+form.elements.body.value = '';
+await refreshPost(postId);
+toast('已回复', 'good');
+} catch (err) {
+hint('reply-hint', friendlyError(err), 'bad');
+} finally {
+setBusy(btn, false);
+}
 }
 
 let pendingFiles = [];
 let uploading = false;
 
 function renderChosen() {
-  const el = $('#upload-hint');
-  if (!pendingFiles.length) { el.textContent = ''; return; }
-  const names = pendingFiles.slice(0, 2).map((f) => f.name).join('、');
-  el.textContent = pendingFiles.length > 2 ? `已选 ${pendingFiles.length} 个文件：${names} 等` : `已选：${names}`;
+const el = $('#upload-hint');
+if (!pendingFiles.length) { el.textContent = ''; return; }
+const names = pendingFiles.slice(0, 2).map((f) => f.name).join('、');
+el.textContent = pendingFiles.length > 2 ? `已选 ${pendingFiles.length} 个文件：${names} 等` : `已选：${names}`;
 }
 
 function setProgress(ratio) {
-  const box = $('#upload-progress');
-  box.hidden = false;
-  const pct = Math.round(Math.max(0, Math.min(1, ratio)) * 100);
-  $('#upload-progress .progress-bar').style.width = pct + '%';
-  $('#upload-progress .progress-pct').textContent = pct + '%';
+const box = $('#upload-progress');
+box.hidden = false;
+const pct = Math.round(Math.max(0, Math.min(1, ratio)) * 100);
+$('#upload-progress .progress-bar').style.width = pct + '%';
+$('#upload-progress .progress-pct').textContent = pct + '%';
 }
 
 async function submitWork(e) {
-  e.preventDefault();
-  const form = e.currentTarget;
-  const btn = $('#work-submit');
+e.preventDefault();
+const form = e.currentTarget;
+const btn = $('#work-submit');
 
-  if (state.demo) { toast('演示模式：连上数据库后就能真的发布', 'bad'); return; }
-  if (!state.user) { toast('发布作品需要先登录', 'bad'); openAuth('login'); return; }
-  if (uploading) return;
+if (state.demo) { toast('演示模式：连上数据库后就能真的发布', 'bad'); return; }
+if (!state.user) { toast('发布作品需要先登录', 'bad'); openAuth('login'); return; }
+if (uploading) return;
 
-  const title = cleanText(form.elements.title.value, 120);
-  const body = cleanText(form.elements.body.value, 20000);
-  const tags = state.workTags.slice(0, 6);
-  const custom = cleanText($('#tag-custom').value, 12);
-  if (custom && !tags.includes(custom)) tags.push(custom);
+const title = cleanText(form.elements.title.value, 120);
+const body = cleanText(form.elements.body.value, 20000);
+const tags = state.workTags.slice(0, 6);
+const custom = cleanText($('#tag-custom').value, 12);
+if (custom && !tags.includes(custom)) tags.push(custom);
 
-  if (!title && !body && !pendingFiles.length) {
-    hint('upload-hint', '写点什么，或者选个文件', 'bad');
-    return;
-  }
+if (!title && !body && !pendingFiles.length) {
+hint('upload-hint', '写点什么，或者选个文件', 'bad');
+return;
+}
 
-  const tooBig = pendingFiles.find((f) => f.size > CONFIG.maxFileMB * 1024 * 1024);
-  if (tooBig) {
-    hint('upload-hint', `「${tooBig.name}」太大了，单个文件不能超过 ${CONFIG.maxFileMB} MB`, 'bad');
-    return;
-  }
+const tooBig = pendingFiles.find((f) => f.size > CONFIG.maxFileMB * 1024 * 1024);
+if (tooBig) {
+hint('upload-hint', `「${tooBig.name}」太大了，单个文件不能超过 ${CONFIG.maxFileMB} MB`, 'bad');
+return;
+}
 
-  uploading = true;
-  setBusy(btn, true, '发布中…');
-  hint('upload-hint', '');
-  const queue = pendingFiles.slice();
-  const batchId = queue.length ? uuid() : null;
-  let done = 0;
-  try {
-    for (let i = 0; i < queue.length; i++) {
-      const file = queue[i];
-      await uploadOne(file, state.user.nickname, '', batchId, (p) => setProgress((i + p) / queue.length));
-      pendingFiles = pendingFiles.filter((f) => f !== file);
-      done++;
-      setProgress((i + 1) / queue.length);
-    }
-    await DB.addWork({
-      owner: state.user.id,
-      batch_id: batchId,
-      title,
-      body,
-      tags,
-    });
-    form.elements.title.value = '';
-    form.elements.body.value = '';
-    $('#tag-custom').value = '';
-    state.workTags = [];
-    renderTagPicker();
-    $('#file-input').value = '';
-    await refreshWorks();
-    toast('发布成功，去作品页看看它吧', 'good');
-  } catch (err) {
-    hint('upload-hint', done
-      ? `附件传了 ${done} 个，但发布失败：${friendlyError(err)}`
-      : friendlyError(err), 'bad');
-  } finally {
-    uploading = false;
-    setBusy(btn, false);
-    renderChosen();
-    setTimeout(() => { $('#upload-progress').hidden = true; }, 1200);
-  }
+uploading = true;
+setBusy(btn, true, '发布中…');
+hint('upload-hint', '');
+const queue = pendingFiles.slice();
+const batchId = queue.length ? uuid() : null;
+let done = 0;
+try {
+for (let i = 0; i < queue.length; i++) {
+const file = queue[i];
+await uploadOne(file, state.user.nickname, '', batchId, (p) => setProgress((i + p) / queue.length));
+pendingFiles = pendingFiles.filter((f) => f !== file);
+done++;
+setProgress((i + 1) / queue.length);
+}
+await DB.addWork({
+owner: state.user.id,
+batch_id: batchId,
+title,
+body,
+tags,
+});
+form.elements.title.value = '';
+form.elements.body.value = '';
+$('#tag-custom').value = '';
+state.workTags = [];
+renderTagPicker();
+$('#file-input').value = '';
+await refreshWorks();
+toast('发布成功，去作品页看看它吧', 'good');
+} catch (err) {
+hint('upload-hint', done
+? `附件传了 ${done} 个，但发布失败：${friendlyError(err)}`
+: friendlyError(err), 'bad');
+} finally {
+uploading = false;
+setBusy(btn, false);
+renderChosen();
+setTimeout(() => { $('#upload-progress').hidden = true; }, 1200);
+}
 }
 
 function bindUploadBox() {
-  const drop = $('#drop');
-  const input = $('#file-input');
-  const take = (list) => {
-    if (uploading) return;
-    const incoming = Array.from(list || []);
-    if (!incoming.length) return;
-    const merged = pendingFiles.slice();
-    for (const f of incoming) {
-      if (!merged.some((x) => x.name === f.name && x.size === f.size)) merged.push(f);
-    }
-    if (merged.length > MAX_FILES) hint('upload-hint', `一次最多 ${MAX_FILES} 个文件`, 'bad');
-    else hint('upload-hint', '');
-    pendingFiles = merged.slice(0, MAX_FILES);
-    renderChosen();
-  };
+const drop = $('#drop');
+const input = $('#file-input');
+const take = (list) => {
+if (uploading) return;
+const incoming = Array.from(list || []);
+if (!incoming.length) return;
+const merged = pendingFiles.slice();
+for (const f of incoming) {
+if (!merged.some((x) => x.name === f.name && x.size === f.size)) merged.push(f);
+}
+if (merged.length > MAX_FILES) hint('upload-hint', `一次最多 ${MAX_FILES} 个文件`, 'bad');
+else hint('upload-hint', '');
+pendingFiles = merged.slice(0, MAX_FILES);
+renderChosen();
+};
 
-  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-  drop.addEventListener('drop', (e) => {
-    e.preventDefault();
-    drop.classList.remove('over');
-    take(e.dataTransfer.files);
-  });
-  input.addEventListener('change', () => take(input.files));
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => {
+e.preventDefault();
+drop.classList.remove('over');
+take(e.dataTransfer.files);
+});
+input.addEventListener('change', () => take(input.files));
 
-  // 自定义标签：回车加入
-  const custom = $('#tag-custom');
-  if (custom) {
-    custom.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      const t = cleanText(custom.value, 12);
-      if (!t) return;
-      if (state.workTags.length >= 6) { toast('最多 6 个标签', 'bad'); return; }
-      if (!state.workTags.includes(t)) state.workTags.push(t);
-      custom.value = '';
-      renderTagPicker();
-    });
-  }
+// 自定义标签：回车加入
+const custom = $('#tag-custom');
+if (custom) {
+custom.addEventListener('keydown', (e) => {
+if (e.key !== 'Enter') return;
+e.preventDefault();
+const t = cleanText(custom.value, 12);
+if (!t) return;
+if (state.workTags.length >= 6) { toast('最多 6 个标签', 'bad'); return; }
+if (!state.workTags.includes(t)) state.workTags.push(t);
+custom.value = '';
+renderTagPicker();
+});
+}
 }
 
 /* ================= 启动 ================= */
 function rerender(opts = {}) {
-  return handleRoute({ scroll: false, ...opts });
+return handleRoute({ scroll: false, ...opts });
 }
 
 function applyConfig() {
-  CONFIG.supabaseUrl = String(CONFIG.supabaseUrl || '').trim();
-  CONFIG.supabaseAnonKey = String(CONFIG.supabaseAnonKey || '').trim();
-  state.demo = !isConfigured();
-  $$('.brand-name').forEach((el) => { el.textContent = CONFIG.siteName; });
-  document.querySelectorAll('meta[property="og:title"]').forEach((m) => m.setAttribute('content', CONFIG.siteName));
-  $$('[data-max-mb]').forEach((el) => { el.textContent = String(CONFIG.maxFileMB); });
-  $('#year').textContent = String(new Date().getFullYear());
+CONFIG.supabaseUrl = String(CONFIG.supabaseUrl || '').trim();
+CONFIG.supabaseAnonKey = String(CONFIG.supabaseAnonKey || '').trim();
+state.demo = !isConfigured();
+$$('.brand-name').forEach((el) => { el.textContent = CONFIG.siteName; });
+document.querySelectorAll('meta[property="og:title"]').forEach((m) => m.setAttribute('content', CONFIG.siteName));
+$$('[data-max-mb]').forEach((el) => { el.textContent = String(CONFIG.maxFileMB); });
+$('#year').textContent = String(new Date().getFullYear());
 
-  if (state.demo) {
-    setBanner(
-      h('strong', {}, '演示模式：'),
-      '现在页面上是示例内容，还不能真的发帖和上传。把 Supabase 的网址和 key 交给帮你搭站的人，生成正式版后这里就是真实数据了。',
-    );
-  }
-  $$('[data-nick]').forEach((input) => { input.value = store('nick') || ''; });
+if (state.demo) {
+setBanner(
+h('strong', {}, '演示模式：'),
+'现在页面上是示例内容，还不能真的发帖和上传。把 Supabase 的网址和 key 交给帮你搭站的人，生成正式版后这里就是真实数据了。',
+);
+}
+$$('[data-nick]').forEach((input) => { input.value = store('nick') || ''; });
 
-  // 构建时不知道最终网址（还没建站）时，用当前地址补上 canonical / og:url
-  const here = location.origin + location.pathname;
-  if (location.origin.startsWith('http') && !document.querySelector('link[rel="canonical"]')) {
-    const link = document.createElement('link');
-    link.rel = 'canonical';
-    link.href = here;
-    document.head.append(link);
-  }
-  if (location.origin.startsWith('http') && !document.querySelector('meta[property="og:url"]')) {
-    const meta = document.createElement('meta');
-    meta.setAttribute('property', 'og:url');
-    meta.setAttribute('content', here);
-    document.head.append(meta);
-  }
+// 构建时不知道最终网址（还没建站）时，用当前地址补上 canonical / og:url
+const here = location.origin + location.pathname;
+if (location.origin.startsWith('http') && !document.querySelector('link[rel="canonical"]')) {
+const link = document.createElement('link');
+link.rel = 'canonical';
+link.href = here;
+document.head.append(link);
+}
+if (location.origin.startsWith('http') && !document.querySelector('meta[property="og:url"]')) {
+const meta = document.createElement('meta');
+meta.setAttribute('property', 'og:url');
+meta.setAttribute('content', here);
+document.head.append(meta);
+}
 }
 
 function bindEvents() {
-  window.addEventListener('hashchange', () => handleRoute());
-  $('#post-form').addEventListener('submit', submitPost);
-  $('#reply-form').addEventListener('submit', submitReply);
-  $('#work-form').addEventListener('submit', submitWork);
-  $('#admin-btn').addEventListener('click', enterAdmin);
+window.addEventListener('hashchange', () => handleRoute());
+$('#post-form').addEventListener('submit', submitPost);
+$('#reply-form').addEventListener('submit', submitReply);
+$('#work-form').addEventListener('submit', submitWork);
+$('#admin-btn').addEventListener('click', enterAdmin);
 
-  $('#login-btn').addEventListener('click', () => openAuth('login'));
-  $('#auth-form').addEventListener('submit', submitAuth);
-  $('#auth-switch').addEventListener('click', () => {
-    openAuth(state.authMode === 'login' ? 'register' : 'login');
-  });
-  $('#auth-sheet').addEventListener('click', (e) => { if (e.target.id === 'auth-sheet') closeAuth(); });
+$('#login-btn').addEventListener('click', () => openAuth('login'));
+$('#auth-form').addEventListener('submit', submitAuth);
+$('#auth-switch').addEventListener('click', () => {
+openAuth(state.authMode === 'login' ? 'register' : 'login');
+});
+$('#auth-sheet').addEventListener('click', (e) => { if (e.target.id === 'auth-sheet') closeAuth(); });
 
-  $$('[data-refresh]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const kind = btn.dataset.refresh;
-      btn.disabled = true;
-      try {
-        if (kind === 'posts') await refreshCommunity();
-        else if (kind === 'works') await refreshWorks();
-        toast('已刷新', 'good');
-      } catch (e) { toast(friendlyError(e), 'bad'); }
-      btn.disabled = false;
-    });
-  });
+$$('[data-refresh]').forEach((btn) => {
+btn.addEventListener('click', async () => {
+const kind = btn.dataset.refresh;
+btn.disabled = true;
+try {
+if (kind === 'posts') await refreshCommunity();
+else if (kind === 'works') await refreshWorks();
+toast('已刷新', 'good');
+} catch (e) { toast(friendlyError(e), 'bad'); }
+btn.disabled = false;
+});
+});
 
-  $('#work-close').addEventListener('click', closeWork);
-  $('#work-view').addEventListener('click', (e) => { if (e.target.id === 'work-view') closeWork(); });
+$('#work-close').addEventListener('click', closeWork);
+$('#work-view').addEventListener('click', (e) => { if (e.target.id === 'work-view') closeWork(); });
 
-  $('#lightbox').addEventListener('click', () => {
-    $('#lightbox').hidden = true;
-    $('#lightbox-img').src = '';
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (!$('#lightbox').hidden) $('#lightbox').hidden = true;
-      else if ($('#work-view') && !$('#work-view').hidden) closeWork();
-      else if ($('#auth-sheet') && !$('#auth-sheet').hidden) closeAuth();
-    }
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !state.demo) {
-      refreshRoute(state.route, state.seq).catch(() => {});
-    }
-  });
+$('#lightbox').addEventListener('click', () => {
+$('#lightbox').hidden = true;
+$('#lightbox-img').src = '';
+});
+document.addEventListener('keydown', (e) => {
+if (e.key === 'Escape') {
+if (!$('#lightbox').hidden) $('#lightbox').hidden = true;
+else if ($('#work-view') && !$('#work-view').hidden) closeWork();
+else if ($('#auth-sheet') && !$('#auth-sheet').hidden) closeAuth();
+}
+});
+document.addEventListener('visibilitychange', () => {
+if (!document.hidden && !state.demo) {
+refreshRoute(state.route, state.seq).catch(() => {});
+}
+});
 
-  bindUploadBox();
+bindUploadBox();
 }
 
 async function init() {
-  applyConfig();
-  state.user = loadUser();
-  renderUser();
-  if (state.demo) {
-    state.tags = DEMO.tags.map((name) => ({ name }));
-  } else {
-    try { state.tags = await DB.tags(); } catch (_) { state.tags = []; }
-  }
-  renderTagbar();
-  renderTagPicker();
-  bindEvents();
-  handleRoute();
+applyConfig();
+state.user = loadUser();
+renderUser();
+if (state.demo) {
+state.tags = DEMO.tags.map((name) => ({ name }));
+} else {
+try { state.tags = await DB.tags(); } catch (_) { state.tags = []; }
+}
+renderTagbar();
+renderTagPicker();
+bindEvents();
+handleRoute();
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', init);
+document.addEventListener('DOMContentLoaded', init);
 } else {
-  init();
+init();
 }
 </script>
 </body>
