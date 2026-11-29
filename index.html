@@ -414,6 +414,93 @@ input:focus, textarea:focus {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   padding: .75rem .9rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
 }
+
+/* ===== 登录 / 用户 ===== */
+.user-chip {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .18rem .6rem .18rem .18rem; border-radius: 999px;
+  background: var(--bg-soft); color: var(--text);
+  font-size: .82rem; font-weight: 600; border: 1px solid var(--line);
+}
+.user-chip:hover { text-decoration: none; }
+.user-chip img { width: 26px; height: 26px; border-radius: 50%; background: var(--line); }
+
+.sheet {
+  position: fixed; inset: 0; z-index: 85;
+  background: rgba(20, 14, 8, .45);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 8vh 1rem 2rem; overflow-y: auto;
+}
+.sheet-box {
+  width: 100%; max-width: 640px; padding: 1.1rem 1.2rem 1.3rem;
+}
+.sheet-box h2 { margin-bottom: .9rem; }
+.sheet-box .field { margin-bottom: .8rem; }
+
+/* ===== 标签 ===== */
+.tagbar { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1rem; }
+.chip {
+  padding: .28rem .7rem; border-radius: 999px; font-size: .82rem;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted);
+  cursor: pointer; font: inherit;
+}
+.chip:hover { border-color: var(--dot); color: var(--text); }
+.chip.on { background: var(--accent); border-color: var(--accent); color: var(--card); }
+.chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
+.chip.pick { transition: none; }
+
+/* ===== 作品 ===== */
+.work { padding: 0; overflow: hidden; cursor: pointer; }
+.work-cover { aspect-ratio: 16 / 10; overflow: hidden; background: var(--bg-soft); }
+.work-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.work-main { padding: .85rem 1.05rem 1rem; }
+.work-main h3 { margin-bottom: .25rem; }
+.work-main .excerpt {
+  margin: 0 0 .6rem; color: var(--muted); font-size: .9rem;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.work-tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .6rem; }
+.tag {
+  font-size: .74rem; color: var(--accent); background: var(--accent-soft);
+  padding: .08rem .5rem; border-radius: 999px;
+}
+.tag.count { color: var(--muted); background: var(--bg-soft); }
+.work-who {
+  display: inline-flex; align-items: center; gap: .35rem;
+  color: var(--text); font-weight: 600;
+}
+.work-who:hover { text-decoration: none; }
+.who-avatar { width: 18px; height: 18px; border-radius: 50%; background: var(--line); }
+.who-avatar.lg { width: 40px; height: 40px; }
+
+.work-head { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: .8rem; }
+.work-head h2 { font-size: 1.25rem; }
+.work-subtitle { margin: .25rem 0 0; color: var(--accent); font-family: var(--serif); font-size: .95rem; }
+.work-author {
+  display: flex; align-items: center; gap: .6rem;
+  padding-bottom: .8rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line);
+}
+.work-who-name { font-weight: 600; font-size: .92rem; }
+.work-who-bio { color: var(--muted); font-size: .8rem; }
+.work-body { margin-bottom: .8rem; }
+.work-body .content { white-space: pre-wrap; }
+.work-tags { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .9rem; }
+.work-attach { display: grid; gap: 12px; }
+.work-attach img {
+  width: 100%; height: auto; display: block; border-radius: 10px;
+  background: var(--bg-soft); box-shadow: var(--shadow); cursor: zoom-in;
+}
+
+/* ===== 个人主页 ===== */
+.profile-card { padding: 1.1rem 1.2rem; margin-bottom: 1rem; }
+.profile-row { display: flex; align-items: center; gap: 1rem; }
+.profile-avatar {
+  width: 76px; height: 76px; border-radius: 50%;
+  background: var(--bg-soft); border: 1px solid var(--line); object-fit: cover;
+}
+.profile-main h1 { font-size: 1.5rem; margin-bottom: .2rem; }
+.profile-bio { margin: 0 0 .4rem; color: var(--muted); }
+.profile-edit { margin-bottom: 1.2rem; }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -431,9 +518,14 @@ input:focus, textarea:focus {
     <nav class="nav" aria-label="主导航">
       <a href="#/" data-nav="home">首页</a>
       <a href="#/community" data-nav="community">社区</a>
-      <a href="#/files" data-nav="files">文件</a>
+      <a href="#/works" data-nav="works">作品</a>
       <a href="#/about" data-nav="about">关于</a>
     </nav>
+    <button class="btn small ghost" type="button" id="login-btn" hidden>登录</button>
+    <a class="user-chip" id="user-chip" href="#/me" hidden>
+      <img id="user-chip-avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" width="26" height="26">
+      <span id="user-chip-name"></span>
+    </a>
   </div>
 </header>
 
@@ -455,10 +547,10 @@ input:focus, textarea:focus {
     </div>
 
     <div class="section-head">
-      <h2>最新分享</h2>
+      <h2>最新作品</h2>
       <a class="more" href="#/files">全部 →</a>
     </div>
-    <div id="home-files" class="grid"></div>
+    <div id="home-files" class="stack"></div>
 
     <div class="section-head">
       <h2>最新话题</h2>
@@ -533,30 +625,36 @@ input:focus, textarea:focus {
     </form>
   </section>
 
-  <!-- ========== 文件 ========== -->
-  <section id="view-files" class="view" hidden>
-    <div class="section-head">
-      <h1>文件共享</h1>
-      <button class="btn ghost small" type="button" data-refresh="files">刷新</button>
-    </div>
-    <p class="page-lede">任何人都能上传，任何人都能下载。图片可以直接在线看，其他文件点「下载」存到手机里。</p>
 
-    <form id="upload-form" class="card form" autocomplete="off">
-      <div class="row">
-        <label class="field">
-          <span>昵称</span>
-          <input type="text" name="nickname" maxlength="24" placeholder="怎么称呼你" data-nick>
-        </label>
-        <label class="field">
-          <span>说明（可选）</span>
-          <input type="text" name="description" maxlength="300" placeholder="比如：会议照片、说明书">
-        </label>
+  <!-- ========== 作品 ========== -->
+  <section id="view-works" class="view" hidden>
+    <div class="section-head">
+      <h1>作品</h1>
+      <button class="btn ghost small" type="button" data-refresh="works">刷新</button>
+    </div>
+    <p class="page-lede">文字、照片、视频、文件……每个人都能在这里留下点什么。</p>
+
+    <div class="tagbar" id="tagbar"></div>
+
+    <form id="work-form" class="card form" autocomplete="off">
+      <label class="field">
+        <span>标题（可以留白）</span>
+        <input type="text" name="title" maxlength="120" placeholder="起个标题（也可以留白）">
+      </label>
+      <label class="field">
+        <span>正文</span>
+        <textarea name="body" rows="5" maxlength="20000" placeholder="从这里开始写……"></textarea>
+      </label>
+      <div class="field">
+        <span>给它贴几个标签</span>
+        <div class="chips" id="tag-picker"></div>
+        <input type="text" id="tag-custom" maxlength="12" placeholder="没有合适的？自己写一个，输完按回车">
       </div>
       <label class="drop" id="drop">
         <input type="file" id="file-input" multiple hidden>
         <span class="drop-icon" aria-hidden="true">＋</span>
-        <span class="drop-text">点击选择文件，或把文件拖到这里</span>
-        <span class="drop-sub">可以一次选很多个 · 单个不超过 <span data-max-mb>25</span> MB · 同一批会合成一组</span>
+        <span class="drop-text">点击选择图片、视频或文件，可多选</span>
+        <span class="drop-sub">什么都不选，就是纯文字作品 · 单个不超过 <span data-max-mb>25</span> MB</span>
       </label>
       <div id="upload-progress" class="progress" hidden>
         <div class="progress-track"><div class="progress-bar"></div></div>
@@ -564,16 +662,22 @@ input:focus, textarea:focus {
       </div>
       <div class="form-foot">
         <span class="hint" id="upload-hint"></span>
-        <button class="btn primary" type="submit" id="upload-submit">上传</button>
+        <button class="btn primary" type="submit" id="work-submit">发布</button>
       </div>
     </form>
 
-    <div id="file-grid" class="grid"></div>
+    <div id="work-list" class="stack"></div>
 
     <div class="hidden-area" hidden>
       <h2 class="sub">已隐藏的内容</h2>
       <div class="stack hidden-list"></div>
     </div>
+  </section>
+
+  <!-- ========== 个人主页 ========== -->
+  <section id="view-profile" class="view" hidden>
+    <div id="profile-head"></div>
+    <div id="profile-works" class="stack"></div>
   </section>
 
   <!-- ========== 关于 ========== -->
@@ -611,6 +715,49 @@ input:focus, textarea:focus {
     <button class="btn small ghost" type="button" id="batch-close">关闭</button>
   </div>
   <div id="batch-body" class="batch-body"></div>
+</div>
+
+<div id="work-view" class="sheet" hidden>
+  <div class="sheet-box card">
+    <div class="work-head">
+      <div>
+        <h2 id="work-title">作品</h2>
+        <p id="work-subtitle" class="work-subtitle"></p>
+      </div>
+      <button class="btn small ghost" type="button" id="work-close">关闭</button>
+    </div>
+    <div class="work-author" id="work-author"></div>
+    <div class="work-body" id="work-body"></div>
+    <div class="work-tags" id="work-tags"></div>
+    <div class="work-attach" id="work-attach"></div>
+  </div>
+</div>
+
+<div id="auth-sheet" class="sheet" hidden>
+  <form id="auth-form" class="sheet-box card" autocomplete="off">
+    <h2 id="auth-title">登录</h2>
+    <label class="field">
+      <span>账号（昵称或邮箱）</span>
+      <input type="text" name="account" maxlength="64" placeholder="你的昵称，或注册时的邮箱" required>
+    </label>
+    <label class="field" id="auth-email-row" hidden>
+      <span>邮箱（选填）</span>
+      <input type="text" name="email" maxlength="128" placeholder="留给想找到你的人，可不填">
+    </label>
+    <label class="field">
+      <span>密码</span>
+      <input type="password" name="password" minlength="8" maxlength="72" placeholder="至少 8 位" required>
+    </label>
+    <label class="field" id="auth-password2-row" hidden>
+      <span>确认密码</span>
+      <input type="password" name="password2" minlength="8" maxlength="72" placeholder="再输一遍" required>
+    </label>
+    <p class="hint" id="auth-hint"></p>
+    <div class="form-foot">
+      <button class="btn ghost" type="button" id="auth-switch">没有账号？去注册</button>
+      <button class="btn primary" type="submit" id="auth-submit">登录</button>
+    </div>
+  </form>
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -764,12 +911,29 @@ const state = {
   files: [],
   post: null,
   replies: [],
+  works: [],
+  allFiles: [],
+  tags: [],
+  tagFilter: '',
+  profile: null,
+  profileWorks: [],
+  profiles: {},
+  user: null,
+  authMode: 'login',
+  workTags: [],        // 发布表单里选中的标签
   adminKey: '',
   pollTimer: 0,
   seq: 0,
   postLimit: CONFIG.pageSize,
-  fileLimit: 60,
+  workLimit: 60,
 };
+
+function loadUser() {
+  try { return JSON.parse(store('user') || 'null'); } catch (_) { return null; }
+}
+function saveUser() {
+  store('user', state.user ? JSON.stringify(state.user) : null);
+}
 
 /* ================= 数据层 ================= */
 function isConfigured() {
@@ -782,9 +946,44 @@ function baseUrl() {
   return String(CONFIG.supabaseUrl || '').trim().replace(/\/+$/, '');
 }
 
+function publicUrl2(bucket, path) {
+  const safe = String(path || '').split('/').filter((s) => s && s !== '.' && s !== '..').map(encodeURIComponent).join('/');
+  return `${baseUrl()}/storage/v1/object/public/${bucket}/${safe}`;
+}
+
+function openLightbox(url) {
+  const box = $('#lightbox');
+  $('#lightbox-img').src = url;
+  box.hidden = false;
+}
+
+async function downloadFile(f) {
+  if (f.demo) { toast('演示模式：这是示例文件'); return; }
+  const url = publicUrl(f.path);
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(String(res.status));
+    const blob = await res.blob();
+    const a = h('a', { href: URL.createObjectURL(blob), download: f.name || 'download' });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  } catch (_) {
+    toast('没能直接下载，长按上面的文件名可以打开原文件');
+  }
+}
+
 function publicUrl(path) {
   const safe = String(path || '').split('/').filter((s) => s && s !== '.' && s !== '..').map(encodeURIComponent).join('/');
   return `${baseUrl()}/storage/v1/object/public/${CONFIG.bucket}/${safe}`;
+}
+
+function authHeaders() {
+  const key = String(CONFIG.supabaseAnonKey).trim();
+  const h = { apikey: key };
+  h.Authorization = 'Bearer ' + (state.user && state.user.jwt ? state.user.jwt : key);
+  return h;
 }
 
 async function api(path, opts = {}) {
@@ -796,8 +995,7 @@ async function api(path, opts = {}) {
       method,
       signal: ctrl.signal,
       headers: {
-        apikey: String(CONFIG.supabaseAnonKey).trim(),
-        Authorization: 'Bearer ' + String(CONFIG.supabaseAnonKey).trim(),
+        ...authHeaders(),
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(prefer ? { Prefer: prefer } : {}),
         ...headers,
@@ -807,6 +1005,11 @@ async function api(path, opts = {}) {
 
     const txt = await res.text();
     if (!res.ok) {
+      // 登录态过期：试着刷新一次再重试
+      if (res.status === 401 && state.user && state.user.refresh) {
+        const ok = await refreshSession();
+        if (ok) return api(path, opts);
+      }
       let msg = txt;
       try {
         const j = JSON.parse(txt);
@@ -863,6 +1066,38 @@ const DB = {
   async rpc(fn, args) {
     return api('/rest/v1/rpc/' + fn, { method: 'POST', body: args });
   },
+  async works(tag, limit) {
+    let q = `/rest/v1/works?select=*&is_hidden=eq.false&order=created_at.desc&limit=${limit}`;
+    if (tag) q += `&tags=ov.${encodeURIComponent('{' + tag + '}')}`;
+    return api(q);
+  },
+  async worksByOwner(ownerId, limit) {
+    return api(`/rest/v1/works?select=*&is_hidden=eq.false&owner=eq.${encodeURIComponent(ownerId)}` +
+      `&order=created_at.desc&limit=${limit}`);
+  },
+  async allFiles() {
+    return api(`/rest/v1/files?select=id,name,path,size,mime,batch_id,nickname,description,created_at` +
+      `&is_hidden=eq.false&order=created_at.asc&limit=1000`);
+  },
+  async tags() {
+    return api('/rest/v1/tags?select=name&order=sort.asc');
+  },
+  async profiles(ids) {
+    if (!ids.length) return [];
+    return api(`/rest/v1/profiles?select=*&id=in.(${ids.map(encodeURIComponent).join(',')})&limit=200`);
+  },
+  async profileByNickname(nick) {
+    const rows = await api(`/rest/v1/profiles?select=*&nickname=eq.${encodeURIComponent(nick)}&limit=1`);
+    return rows && rows[0] ? rows[0] : null;
+  },
+  async addWork(row) {
+    return api('/rest/v1/works', { method: 'POST', body: row, prefer: 'return=representation' });
+  },
+  async updateProfile(id, row) {
+    return api(`/rest/v1/profiles?id=eq.${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: row, prefer: 'return=representation',
+    });
+  },
 };
 
 function adminCall(fn, args) {
@@ -870,10 +1105,10 @@ function adminCall(fn, args) {
 }
 
 /* ================= 上传 ================= */
-function uploadObject(path, file, onProgress) {
+function uploadObject(path, file, onProgress, bucket = CONFIG.bucket) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${baseUrl()}/storage/v1/object/${CONFIG.bucket}/${path.split('/').map(encodeURIComponent).join('/')}`);
+    xhr.open('POST', `${baseUrl()}/storage/v1/object/${bucket}/${path.split('/').map(encodeURIComponent).join('/')}`);
     xhr.timeout = 300000;
     xhr.setRequestHeader('apikey', String(CONFIG.supabaseAnonKey).trim());
     xhr.setRequestHeader('Authorization', 'Bearer ' + String(CONFIG.supabaseAnonKey).trim());
@@ -982,69 +1217,60 @@ function emptyBox(text) {
   return h('div', { class: 'empty' }, text);
 }
 
-function fileUrl(f) {
-  return f.demo && f.url ? f.url : publicUrl(f.path);
+function publicAvatar(profile) {
+  return profile && profile.avatar_url ? profile.avatar_url : '';
 }
 
-function fileCard(f) {
-  const url = fileUrl(f);
-  const isImg = /^image\//.test(f.mime || '');
-  const thumb = h('div', { class: 'thumb' });
-  if (isImg) {
-    const img = h('img', { src: url, alt: f.name || '图片', loading: 'lazy', decoding: 'async' });
-    img.addEventListener('click', () => openLightbox(url));
-    img.addEventListener('error', () => { img.replaceWith(h('span', { class: 'ext' }, extOf(f.name))); });
-    thumb.append(img);
-  } else {
-    thumb.append(h('span', { class: 'ext' }, extOf(f.name)));
-  }
+function filesOfBatch(files, batchId) {
+  return (files || []).filter((f) => f.batch_id === batchId);
+}
 
-  const actions = h('div', { class: 'file-actions' },
-    h('button', { class: 'btn small', type: 'button', onclick: () => downloadFile(f) }, '下载'),
-    isImg ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => openLightbox(url) }, '查看') : null,
+function sortBatchFiles(files) {
+  // 带编号的按编号排（01、02…10），没有编号的（比如「· 现场」）排最后
+  const key = (f) => {
+    const m = String(f.name || '').match(/(\d+)(?=\.[a-z0-9]+$)/i);
+    return m ? [0, Number(m[1]), String(f.name)] : [1, 0, String(f.name)];
+  };
+  return files.slice().sort((a, b) => {
+    const ka = key(a); const kb = key(b);
+    if (ka[0] !== kb[0]) return ka[0] - kb[0];
+    if (ka[1] !== kb[1]) return ka[1] - kb[1];
+    return ka[2].localeCompare(kb[2], 'zh');
+  });
+}
+
+function whoEl(owner, profiles) {
+  const author = owner && profiles[owner] ? profiles[owner] : { nickname: 'LuDao文学社', avatar_url: '' };
+  return h('a', { class: 'work-who', href: owner ? '#/u/' + encodeURIComponent(author.nickname) : '#' },
+    author.avatar_url ? h('img', { class: 'who-avatar', src: author.avatar_url, alt: '' }) : null,
+    h('span', {}, author.nickname || 'LuDao文学社'),
   );
+}
 
+function workCard(w, files, profiles) {
+  const batch = sortBatchFiles(filesOfBatch(files, w.batch_id));
+  const cover = batch.find((f) => /^image\//.test(f.mime || '')) || batch[0];
+  const card = h('article', { class: 'card work', onclick: () => openWork(w) });
+  if (cover) {
+    const src = state.demo && cover.url ? cover.url : publicUrl(cover.path);
+    card.append(h('div', { class: 'work-cover' },
+      h('img', { src, alt: w.title || '作品', loading: 'lazy', decoding: 'async' }),
+    ));
+  }
+  const tags = (w.tags || []).slice(0, 4).map((t) => h('span', { class: 'tag' }, '#' + t));
+  if (batch.length) tags.push(h('span', { class: 'tag count' }, batch.length + ' 个附件'));
+  card.append(h('div', { class: 'work-main' },
+    w.title ? h('h3', {}, w.title) : null,
+    w.body ? h('p', { class: 'excerpt' }, w.body) : null,
+    tags.length ? h('div', { class: 'work-tags' }, tags) : null,
+    metaRow(whoEl(w.owner, profiles), h('span', { title: fmtAbs(w.created_at) }, fmtRel(w.created_at))),
+  ));
   if (state.adminKey) {
-    actions.append(h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete('file', f.id) }, '删除'));
+    card.append(h('div', { class: 'admin-bar' },
+      h('button', { class: 'btn small danger', type: 'button', onclick: (e) => { e.stopPropagation(); adminDelete('work', w.id); } }, '删除'),
+    ));
   }
-
-  const nameEl = f.demo
-    ? h('div', { class: 'name', title: f.name }, f.name || '未命名')
-    : h('a', { class: 'name', href: url, target: '_blank', rel: 'noopener', title: f.name }, f.name || '未命名');
-
-  return h('div', { class: 'card file' },
-    thumb,
-    h('div', { class: 'body' },
-      nameEl,
-      h('div', { class: 'sub' }, `${fmtSize(f.size)} · ${f.nickname || '匿名'}`),
-      h('div', { class: 'sub', title: fmtAbs(f.created_at) }, fmtRel(f.created_at)),
-      f.description ? h('div', { class: 'sub' }, f.description) : null,
-      actions,
-    ),
-  );
-}
-
-async function downloadFile(f) {
-  if (f.demo) { toast('演示模式：这是示例文件'); return; }
-  const url = fileUrl(f);
-  try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(String(res.status));
-    const blob = await res.blob();
-    const a = h('a', { href: URL.createObjectURL(blob), download: f.name || 'download' });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-  } catch (_) {
-    toast('没能直接下载，长按上面的文件名可以打开原文件');
-  }
-}
-
-function openLightbox(url) {
-  const box = $('#lightbox');
-  $('#lightbox-img').src = url;
-  box.hidden = false;
+  return card;
 }
 
 function renderPosts(target, posts, emptyText) {
@@ -1060,104 +1286,174 @@ function renderPosts(target, posts, emptyText) {
   posts.forEach((p) => target.append(postCard(p)));
 }
 
-function groupFiles(files) {
-  const out = [];
-  const byBatch = new Map();
-  for (const f of files) {
-    if (!f.batch_id) { out.push({ batch: '', file: f }); continue; }
-    let g = byBatch.get(f.batch_id);
-    if (!g) {
-      g = { batch: f.batch_id, title: f.description || '', files: [] };
-      byBatch.set(f.batch_id, g);
-      out.push(g);
-    }
-    g.files.push(f);
+function renderWorks(target, works, files, profiles, emptyText) {
+  const sig = 'w|' + (state.adminKey ? 'A' : '') + '|' + (emptyText || '') + '|'
+    + works.map((w) => w.id + ':' + filesOfBatch(files, w.batch_id).length).join(',');
+  if (target.__sig === sig) return;
+  target.__sig = sig;
+  target.replaceChildren();
+  if (!works.length) {
+    target.append(emptyBox(emptyText || '还没有任何作品，做第一个发布的人吧'));
+    return;
   }
-  return out;
+  works.forEach((w) => target.append(workCard(w, files, profiles)));
 }
 
-function sortBatch(g) {
-  // 带编号的按编号排（01、02…10），没有编号的（比如「· 现场」）排最后
-  const key = (f) => {
-    const m = String(f.name || '').match(/(\d+)(?=\.[a-z0-9]+$)/i);
-    return m ? [0, Number(m[1]), String(f.name)] : [1, 0, String(f.name)];
-  };
-  return g.files.slice().sort((a, b) => {
-    const ka = key(a); const kb = key(b);
-    if (ka[0] !== kb[0]) return ka[0] - kb[0];
-    if (ka[1] !== kb[1]) return ka[1] - kb[1];
-    return ka[2].localeCompare(kb[2], 'zh');
+function renderTagbar() {
+  const bar = $('#tagbar');
+  if (!bar) return;
+  bar.replaceChildren();
+  bar.append(h('button', {
+    class: 'chip' + (state.tagFilter === '' ? ' on' : ''),
+    type: 'button',
+    onclick: () => { state.tagFilter = ''; refreshWorks(); },
+  }, '全部'));
+  (state.tags || []).forEach((t) => {
+    bar.append(h('button', {
+      class: 'chip' + (state.tagFilter === t.name ? ' on' : ''),
+      type: 'button',
+      onclick: () => { state.tagFilter = state.tagFilter === t.name ? '' : t.name; refreshWorks(); },
+    }, '#' + t.name));
   });
 }
 
-function batchCover(g) {
-  const sorted = sortBatch(g);
-  return sorted.find((f) => /^image\//.test(f.mime || '')) || sorted[0];
+function renderTagPicker() {
+  const box = $('#tag-picker');
+  if (!box) return;
+  box.replaceChildren();
+  (state.tags || []).forEach((t) => {
+    const on = state.workTags.includes(t.name);
+    box.append(h('button', {
+      class: 'chip pick' + (on ? ' on' : ''),
+      type: 'button',
+      onclick: () => {
+        if (on) state.workTags = state.workTags.filter((x) => x !== t.name);
+        else if (state.workTags.length < 6) state.workTags.push(t.name);
+        renderTagPicker();
+      },
+    }, '#' + t.name));
+  });
 }
 
-function batchCard(g) {
-  const cover = batchCover(g);
-  const isImg = cover && /^image\//.test(cover.mime || '');
-  const thumb = h('div', { class: 'thumb', onclick: () => openBatch(g) },
-    isImg
-      ? h('img', { src: publicUrl(cover.path), alt: g.title || '文件组', loading: 'lazy', decoding: 'async' })
-      : h('span', { class: 'ext' }, extOf(cover && cover.name)),
-  );
-  return h('div', { class: 'card file batch' },
-    thumb,
-    h('div', { class: 'body' },
-      h('div', { class: 'name', title: g.title || '' }, g.title || g.files.length + ' 个文件'),
-      h('div', { class: 'sub' }, g.files.length + ' 个文件 · ' + (g.files[0].nickname || '匿名')),
-      h('div', { class: 'sub', title: fmtAbs(g.files[0].created_at) }, fmtRel(g.files[0].created_at)),
-      h('div', { class: 'file-actions' },
-        h('button', { class: 'btn small', type: 'button', onclick: () => openBatch(g) }, '查看全部'),
-      ),
+function openWork(w) {
+  const view = $('#work-view');
+  $('#work-title').textContent = w.title || '（无标题）';
+  $('#work-subtitle').textContent = w.subtitle || '';
+  $('#work-subtitle').hidden = !w.subtitle;
+  const author = w.owner && state.profiles[w.owner] ? state.profiles[w.owner] : { nickname: 'LuDao文学社', avatar_url: '', bio: '' };
+  $('#work-author').replaceChildren(
+    author.avatar_url ? h('img', { class: 'who-avatar lg', src: author.avatar_url, alt: '' }) : null,
+    h('div', {},
+      h('div', { class: 'work-who-name' }, author.nickname || 'LuDao文学社'),
+      h('div', { class: 'work-who-bio' }, author.bio || ''),
     ),
   );
-}
-
-function openBatch(g) {
-  const box = $('#batch-view');
-  const body = $('#batch-body');
-  $('#batch-title').textContent = (g.title || '文件组') + '（' + g.files.length + ' 个）';
-  body.replaceChildren();
-  sortBatch(g).forEach((f) => {
+  $('#work-body').replaceChildren();
+  $('#work-body').hidden = !w.body;
+  if (w.body) $('#work-body').append(h('div', { class: 'content' }, w.body));
+  $('#work-tags').replaceChildren(...((w.tags || []).map((t) => h('span', { class: 'tag' }, '#' + t))));
+  const attach = $('#work-attach');
+  attach.replaceChildren();
+  const batch = sortBatchFiles(filesOfBatch(state.allFiles, w.batch_id));
+  batch.forEach((f) => {
     if (/^image\//.test(f.mime || '')) {
-      const url = publicUrl(f.path);
+      const url = state.demo && f.url ? f.url : publicUrl(f.path);
       const img = h('img', { src: url, alt: f.name || '图片', loading: 'lazy', decoding: 'async' });
       img.addEventListener('click', () => openLightbox(url));
-      body.append(img);
+      attach.append(img);
     } else {
-      body.append(h('div', { class: 'batch-row' },
+      attach.append(h('div', { class: 'batch-row' },
         h('span', {}, f.name || '文件'),
         h('button', { class: 'btn small', type: 'button', onclick: () => downloadFile(f) }, '下载'),
       ));
     }
   });
-  box.hidden = false;
+  view.hidden = false;
   document.body.style.overflow = 'hidden';
 }
 
-function closeBatch() {
-  const box = $('#batch-view');
-  if (!box || box.hidden) return;
-  box.hidden = true;
+function closeWork() {
+  const view = $('#work-view');
+  if (!view || view.hidden) return;
+  view.hidden = true;
   document.body.style.overflow = '';
-  $('#batch-body').replaceChildren();
 }
 
-function renderFiles(target, files, emptyText) {
-  const groups = groupFiles(files);
-  const sig = 'f|' + (state.adminKey ? 'A' : '') + '|' + (emptyText || '') + '|'
-    + groups.map((g) => (g.batch ? 'b:' + g.batch + ':' + g.files.length : 'f:' + g.file.id)).join(',');
-  if (target.__sig === sig) return;
-  target.__sig = sig;
-  target.replaceChildren();
-  if (!files.length) {
-    target.append(emptyBox(emptyText || '还没有文件。点上面的方框选一个上传试试 📎'));
+function renderProfile(prof) {
+  const head = $('#profile-head');
+  const list = $('#profile-works');
+  head.replaceChildren();
+  list.replaceChildren();
+
+  const isMe = state.route.nick === 'me';
+  if (!prof) {
+    head.append(emptyBox(isMe ? '还没登录。点右上角「登录」，就能有自己的主页。' : '没有找到这个名字的作者，会不会记错了？'));
     return;
   }
-  groups.forEach((g) => target.append(g.batch ? batchCard(g) : fileCard(g.file)));
+
+  head.append(h('div', { class: 'profile-card card' },
+    h('div', { class: 'profile-row' },
+      h('img', { class: 'profile-avatar', src: prof.avatar_url || '', alt: '' }),
+      h('div', { class: 'profile-main' },
+        h('h1', {}, prof.nickname || ''),
+        h('p', { class: 'profile-bio' }, prof.bio || '还没有写个性签名。'),
+        h('p', { class: 'sub' }, (state.profileWorks || []).length + ' 篇作品'),
+      ),
+    ),
+  ));
+
+  if (isMe && state.user) {
+    head.append(h('div', { class: 'card form profile-edit' },
+      h('label', { class: 'field' },
+        h('span', {}, '个性签名'),
+        h('input', { type: 'text', id: 'bio-input', maxlength: 120, placeholder: '写一句关于你的话', value: prof.bio || '' }),
+      ),
+      h('div', { class: 'row' },
+        h('label', { class: 'field' },
+          h('span', {}, '头像'),
+          h('input', { type: 'file', id: 'avatar-input', accept: 'image/*' }),
+        ),
+        h('div', { class: 'form-foot' },
+          h('button', { class: 'btn primary', type: 'button', id: 'profile-save' }, '保存'),
+        ),
+      ),
+    ));
+    $('#profile-save').addEventListener('click', saveProfile);
+    $('#avatar-input').addEventListener('change', uploadAvatar);
+  }
+
+  const works = state.profileWorks || [];
+  renderWorks(list, works, state.allFiles, state.profiles, prof.bio
+    ? '还没有发表过作品，等你写下第一篇。'
+    : '还没有发表过作品，等你写下第一篇。');
+}
+
+async function saveProfile() {
+  const bio = cleanText($('#bio-input').value, 120);
+  try {
+    await DB.updateProfile(state.user.id, { bio });
+    state.user.bio = bio;
+    saveUser();
+    toast('签名已保存', 'good');
+  } catch (e) { toast(friendlyError(e), 'bad'); }
+}
+
+async function uploadAvatar(e) {
+  const file = e.currentTarget.files && e.currentTarget.files[0];
+  if (!file) return;
+  if (!/^image\//.test(file.type || '')) { toast('请选一张图片', 'bad'); return; }
+  const ready = await maybeCompress(file);
+  const path = 'avatars/' + state.user.id + '-' + Date.now() + '.jpg';
+  try {
+    await uploadObject(path, ready, () => {}, 'avatars');
+    const url = publicUrl2('avatars', path);
+    await DB.updateProfile(state.user.id, { avatar_url: url });
+    state.user.avatar = url;
+    saveUser();
+    renderUser();
+    toast('头像已更新', 'good');
+    refreshProfile();
+  } catch (err) { toast(friendlyError(err), 'bad'); }
 }
 
 function renderStats(counts) {
@@ -1294,10 +1590,15 @@ const DEMO = {
     2: [],
   },
   files: [
-    { id: 4, nickname: '小林', description: '示例图片，可以点开看大图', name: '示例照片-01.jpg', path: 'demo-1.jpg', size: 428_000, mime: 'image/jpeg', created_at: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(), demo: true, url: demoImage('#f6a5b8', '#c56cf0', '示例图片') },
-    { id: 3, nickname: '小林', description: '', name: '示例照片-02.jpg', path: 'demo-2.jpg', size: 512_000, mime: 'image/jpeg', created_at: new Date(Date.now() - 1000 * 60 * 60 * 4).toISOString(), demo: true, url: demoImage('#4facfe', '#00c6fb', '示例图片') },
-    { id: 2, nickname: '站长', description: '压缩包里是几份常用表格', name: '常用表格.zip', path: 'demo-3.zip', size: 1_860_000, mime: 'application/zip', created_at: new Date(Date.now() - 1000 * 60 * 60 * 22).toISOString(), demo: true },
-    { id: 1, nickname: '站长', description: '使用方法说明', name: '使用说明.pdf', path: 'demo-4.pdf', size: 96_000, mime: 'application/pdf', created_at: new Date(Date.now() - 1000 * 60 * 60 * 30).toISOString(), demo: true },
+    { id: 4, batch_id: 'demo-1', nickname: '小林', description: '示例图片', name: '示例照片-01.jpg', path: 'demo-1.jpg', size: 428_000, mime: 'image/jpeg', created_at: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(), demo: true, url: demoImage('#f6a5b8', '#c56cf0', '示例图片') },
+    { id: 3, batch_id: 'demo-1', nickname: '小林', description: '', name: '示例照片-02.jpg', path: 'demo-2.jpg', size: 512_000, mime: 'image/jpeg', created_at: new Date(Date.now() - 1000 * 60 * 60 * 4).toISOString(), demo: true, url: demoImage('#4facfe', '#00c6fb', '示例图片') },
+    { id: 2, batch_id: 'demo-1', nickname: '站长', description: '压缩包里是几份常用表格', name: '常用表格.zip', path: 'demo-3.zip', size: 1_860_000, mime: 'application/zip', created_at: new Date(Date.now() - 1000 * 60 * 60 * 22).toISOString(), demo: true },
+    { id: 1, batch_id: 'demo-1', nickname: '站长', description: '使用方法说明', name: '使用说明.pdf', path: 'demo-4.pdf', size: 96_000, mime: 'application/pdf', created_at: new Date(Date.now() - 1000 * 60 * 60 * 30).toISOString(), demo: true },
+  ],
+  tags: ['摄影', '随笔', '文学性文本', '当代艺术', '诗歌', '日常', '校园'],
+  works: [
+    { id: 2, owner: null, batch_id: null, title: '', subtitle: '', body: '纯文字作品示例。没有附件也可以发布，标签贴了「随笔」。文字、照片、视频、文件，都可以放在这里。', tags: ['随笔', '日常'], is_hidden: false, created_at: new Date(Date.now() - 1000 * 60 * 60 * 9).toISOString() },
+    { id: 1, owner: null, batch_id: 'demo-1', title: '示例作品：两张照片', subtitle: '', body: '这是一条演示作品，带了两个附件。点开卡片能看到正文、标签和全部附件。', tags: ['摄影', '日常'], is_hidden: false, created_at: new Date(Date.now() - 1000 * 60 * 60 * 6).toISOString() },
   ],
 };
 
@@ -1328,6 +1629,168 @@ function friendlyError(e) {
   return msg;
 }
 
+/* ================= 认证 ================= */
+function internalEmail(account) {
+  return String(account).toLowerCase().trim() + '@user.ludao.local';
+}
+
+async function refreshSession() {
+  if (!state.user || !state.user.refresh) return false;
+  try {
+    const r = await fetch(baseUrl() + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { apikey: String(CONFIG.supabaseAnonKey).trim(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: state.user.refresh }),
+    });
+    if (!r.ok) return false;
+    const j = await r.json();
+    if (!j.access_token) return false;
+    state.user.jwt = j.access_token;
+    state.user.refresh = j.refresh_token || state.user.refresh;
+    saveUser();
+    return true;
+  } catch (_) { return false; }
+}
+
+async function doAuthLogin(account, password) {
+  const email = String(account).includes('@')
+    ? String(account).toLowerCase().trim()
+    : internalEmail(account);
+  const r = await fetch(baseUrl() + '/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    headers: { apikey: String(CONFIG.supabaseAnonKey).trim(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = j.msg || j.error_description || '登录失败，稍后再试';
+    if (r.status === 400) throw new Error('账号或密码不对，再试一次');
+    throw new Error(msg);
+  }
+  // 拿资料表里的昵称/签名/头像（刚注册可能还没有，用 metadata 兜底）
+  let nickname = (j.user && j.user.user_metadata && j.user.user_metadata.nickname) || '';
+  let bio = '';
+  let avatar = '';
+  try {
+    const rows = await api(`/rest/v1/profiles?select=*&id=eq.${encodeURIComponent(j.user.id)}&limit=1`);
+    if (rows && rows[0]) {
+      nickname = rows[0].nickname || nickname;
+      bio = rows[0].bio || '';
+      avatar = rows[0].avatar_url || '';
+    }
+  } catch (_) { /* 资料表不存在时兜底 */ }
+  state.user = {
+    jwt: j.access_token,
+    refresh: j.refresh_token,
+    id: j.user.id,
+    email: j.user.email,
+    nickname,
+    bio,
+    avatar,
+  };
+  saveUser();
+  renderUser();
+}
+
+async function doAuthRegister(account, password, emailOpt) {
+  const nickname = cleanText(account, 24);
+  const err = await DB.rpc('register_user', {
+    p_nickname: nickname,
+    p_email: cleanText(emailOpt, 128),
+    p_password: password,
+  });
+  if (err && err.error) throw new Error(err.error);
+}
+
+function openAuth(mode) {
+  state.authMode = mode;
+  const sheet = $('#auth-sheet');
+  const isReg = mode === 'register';
+  $('#auth-title').textContent = isReg ? '注册' : '登录';
+  $('#auth-email-row').hidden = !isReg;
+  $('#auth-password2-row').hidden = !isReg;
+  $('#auth-switch').textContent = isReg ? '已有账号？去登录' : '没有账号？去注册';
+  $('#auth-submit').textContent = isReg ? '注册' : '登录';
+  $('#auth-hint').textContent = '';
+  $('#auth-form').reset();
+  sheet.hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeAuth() {
+  $('#auth-sheet').hidden = true;
+  document.body.style.overflow = '';
+}
+
+async function submitAuth(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const account = cleanText(form.elements.account.value, 64);
+  const password = form.elements.password.value || '';
+  const hint = (m, kind) => hint2('auth-hint', m, kind);
+
+  if (!account) return hint('先填账号', 'bad');
+  if (password.length < 8) return hint('密码太短了，至少 8 位', 'bad');
+
+  if (state.authMode === 'register') {
+    const email = cleanText(form.elements.email.value, 128);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return hint('邮箱格式好像不太对，再检查一下？', 'bad');
+    if (form.elements.password2.value !== password) return hint('两次输入的密码不一样，再对一遍', 'bad');
+  }
+
+  const btn = $('#auth-submit');
+  setBusy(btn, true, '稍等…');
+  hint('');
+  try {
+    if (state.authMode === 'register') {
+      await doAuthRegister(account, password, form.elements.email.value || '');
+      await doAuthLogin(account, password);
+      toast('注册成功，去写第一篇作品吧', 'good');
+    } else {
+      await doAuthLogin(account, password);
+      toast('欢迎回来，继续写吧', 'good');
+    }
+    closeAuth();
+  } catch (err) {
+    hint(friendlyError(err), 'bad');
+  } finally {
+    setBusy(btn, false);
+  }
+}
+
+function logout() {
+  state.user = null;
+  saveUser();
+  renderUser();
+  toast('已退出登录，随时回来');
+  if (state.route.name === 'profile' && state.route.nick === 'me') {
+    location.hash = '#/';
+  }
+}
+
+function renderUser() {
+  const btn = $('#login-btn');
+  const chip = $('#user-chip');
+  if (!btn || !chip) return;
+  if (state.user) {
+    btn.hidden = true;
+    chip.hidden = false;
+    chip.href = '#/me';
+    $('#user-chip-name').textContent = state.user.nickname || '我';
+    $('#user-chip-avatar').src = state.user.avatar || '';
+  } else {
+    btn.hidden = false;
+    chip.hidden = true;
+  }
+}
+
+function hint2(id, msg, kind) {
+  const el = $('#' + id);
+  if (!el) return;
+  el.textContent = msg || '';
+  el.className = 'hint' + (kind ? ' ' + kind : '');
+}
+
 /* ================= 路由 ================= */
 function safeDecode(s) {
   try { return decodeURIComponent(s); } catch (_) { return s; }
@@ -1338,18 +1801,32 @@ function parseHash() {
   const parts = raw.split('/').filter(Boolean).map(safeDecode);
   if (!parts.length) return { name: 'home' };
   if (parts[0] === 'post' && parts[1]) return { name: 'post', id: parts[1] };
-  if (['community', 'files', 'about'].includes(parts[0])) return { name: parts[0] };
+  if (parts[0] === 'u' && parts[1]) return { name: 'profile', nick: parts[1] };
+  if (parts[0] === 'me') return { name: 'profile', nick: 'me' };
+  if (['community', 'works', 'about'].includes(parts[0])) return { name: parts[0] };
   return { name: 'home' };
 }
 
-const VIEW_LABEL = { home: '', community: '社区', files: '文件共享', about: '关于' };
+const VIEW_LABEL = { home: '', community: '社区', works: '作品', profile: '个人主页', about: '关于' };
+
+async function fetchWorksData(tag, limit) {
+  if (state.demo) return { works: DEMO.works.slice(0, limit), files: DEMO.files, profiles: {} };
+  const [works, files] = await Promise.all([DB.works(tag, limit), DB.allFiles()]);
+  const owners = [...new Set((works || []).map((w) => w.owner).filter(Boolean))];
+  const profs = await DB.profiles(owners);
+  const profiles = {};
+  (profs || []).forEach((p) => { profiles[p.id] = p; });
+  return { works: works || [], files: files || [], profiles };
+}
 
 async function refreshHome(seq = state.seq) {
-  const [files, posts] = await Promise.all([loadFiles(6), loadPosts(5)]);
+  const [wd, posts] = await Promise.all([fetchWorksData('', 6), loadPosts(5)]);
   if (seq !== state.seq) return;
-  state.files = files;
+  state.works = wd.works;
+  state.allFiles = wd.files;
+  state.profiles = wd.profiles;
   state.posts = posts;
-  renderFiles($('#home-files'), files, '还没有人分享文件');
+  renderWorks($('#home-files'), wd.works, wd.files, wd.profiles, '还没有人发布作品');
   renderPosts($('#home-posts'), posts, '还没有人发帖');
   if (state.demo) {
     renderStats(demoCounts());
@@ -1374,18 +1851,51 @@ async function refreshCommunity(seq = state.seq) {
   await refreshHidden(seq);
 }
 
-async function refreshFiles(seq = state.seq) {
-  const files = await loadFiles(state.fileLimit);
+async function refreshWorks(seq = state.seq) {
+  const wd = await fetchWorksData(state.tagFilter, state.workLimit);
   if (seq !== state.seq) return;
-  state.files = files;
-  const grid = $('#file-grid');
-  renderFiles(grid, files);
-  const more = moreButton(grid, 'file-more', () => {
-    state.fileLimit += 60;
-    refreshFiles();
+  state.works = wd.works;
+  state.allFiles = wd.files;
+  state.profiles = wd.profiles;
+  const list = $('#work-list');
+  renderWorks(list, wd.works, wd.files, wd.profiles);
+  const more = moreButton(list, 'work-more', () => {
+    state.workLimit += 60;
+    refreshWorks();
   });
-  more.hidden = files.length < state.fileLimit;
+  more.hidden = wd.works.length < state.workLimit;
   await refreshHidden(seq);
+}
+
+async function refreshProfile(seq = state.seq) {
+  const nick = state.route.nick === 'me' ? (state.user && state.user.nickname) : state.route.nick;
+  if (!nick) {
+    state.profile = null;
+    state.profileWorks = [];
+    if (seq === state.seq) renderProfile(null);
+    return;
+  }
+  let prof = null;
+  let works = [];
+  let profiles = {};
+  if (state.demo) {
+    prof = { id: 'demo', nickname: nick, bio: '在文字与影像之间散步', avatar_url: '' };
+    works = DEMO.works;
+    profiles = { demo: prof };
+  } else {
+    prof = await DB.profileByNickname(nick);
+    if (seq !== state.seq) return;
+    if (prof) {
+      works = await DB.worksByOwner(prof.id, 100);
+      profiles = { [prof.id]: prof };
+    }
+  }
+  if (seq !== state.seq) return;
+  state.profile = prof;
+  state.profileWorks = works || [];
+  state.profiles = profiles;
+  renderProfile(prof);
+  document.title = (prof ? prof.nickname : '个人主页') + ' · ' + CONFIG.siteName;
 }
 
 /** 「加载更多」按钮：内容超过一屏时出现，点一次多加载一页 */
@@ -1416,6 +1926,7 @@ async function refreshHidden(seq = state.seq) {
   const groups = [
     ['post', '帖子', (data && data.posts) || []],
     ['reply', '回复', (data && data.replies) || []],
+    ['work', '作品', (data && data.works) || []],
     ['file', '文件', (data && data.files) || []],
   ];
   const total = groups.reduce((n, g) => n + g[2].length, 0);
@@ -1477,7 +1988,8 @@ function refreshRoute(r, seq) {
   if (seq !== state.seq) return Promise.resolve();
   if (r.name === 'home') return refreshHome(seq);
   if (r.name === 'community') return refreshCommunity(seq);
-  if (r.name === 'files') return refreshFiles(seq);
+  if (r.name === 'works') return refreshWorks(seq);
+  if (r.name === 'profile') return refreshProfile(seq);
   if (r.name === 'post') return refreshPost(r.id, seq);
   return Promise.resolve();
 }
@@ -1505,7 +2017,7 @@ async function handleRoute(opts = {}) {
       }, '重试'),
     );
     if (r.name === 'home') {
-      renderFiles($('#home-files'), [], '加载失败，检查网络后点上面的「重试」');
+      renderWorks($('#home-files'), [], [], {}, '加载失败，检查网络后点上面的「重试」');
       renderPosts($('#home-posts'), [], '加载失败，检查网络后点上面的「重试」');
     }
   }
@@ -1623,16 +2135,25 @@ function setProgress(ratio) {
   $('#upload-progress .progress-pct').textContent = pct + '%';
 }
 
-async function submitUpload(e) {
+async function submitWork(e) {
   e.preventDefault();
   const form = e.currentTarget;
-  const btn = $('#upload-submit');
-  const nickname = nickValue(form.elements.nickname);
-  const description = cleanText(form.elements.description.value, 300);
+  const btn = $('#work-submit');
 
-  if (state.demo) { toast('演示模式：连上数据库后就能真的上传', 'bad'); return; }
+  if (state.demo) { toast('演示模式：连上数据库后就能真的发布', 'bad'); return; }
+  if (!state.user) { toast('发布作品需要先登录', 'bad'); openAuth('login'); return; }
   if (uploading) return;
-  if (!pendingFiles.length) { hint('upload-hint', '先选一个文件', 'bad'); return; }
+
+  const title = cleanText(form.elements.title.value, 120);
+  const body = cleanText(form.elements.body.value, 20000);
+  const tags = state.workTags.slice(0, 6);
+  const custom = cleanText($('#tag-custom').value, 12);
+  if (custom && !tags.includes(custom)) tags.push(custom);
+
+  if (!title && !body && !pendingFiles.length) {
+    hint('upload-hint', '写点什么，或者选个文件', 'bad');
+    return;
+  }
 
   const tooBig = pendingFiles.find((f) => f.size > CONFIG.maxFileMB * 1024 * 1024);
   if (tooBig) {
@@ -1641,28 +2162,37 @@ async function submitUpload(e) {
   }
 
   uploading = true;
-  setBusy(btn, true, '上传中…');
+  setBusy(btn, true, '发布中…');
   hint('upload-hint', '');
   const queue = pendingFiles.slice();
-  const batchId = queue.length > 1 ? uuid() : null;
+  const batchId = queue.length ? uuid() : null;
   let done = 0;
   try {
     for (let i = 0; i < queue.length; i++) {
       const file = queue[i];
-      await uploadOne(file, nickname, description, batchId, (p) => setProgress((i + p) / queue.length));
-      // 成功的从待传列表里移除，失败时可以只重试没传上去的
+      await uploadOne(file, state.user.nickname, '', batchId, (p) => setProgress((i + p) / queue.length));
       pendingFiles = pendingFiles.filter((f) => f !== file);
       done++;
       setProgress((i + 1) / queue.length);
     }
-    store('nick', nickname);
-    form.elements.description.value = '';
+    await DB.addWork({
+      owner: state.user.id,
+      batch_id: batchId,
+      title,
+      body,
+      tags,
+    });
+    form.elements.title.value = '';
+    form.elements.body.value = '';
+    $('#tag-custom').value = '';
+    state.workTags = [];
+    renderTagPicker();
     $('#file-input').value = '';
-    await refreshFiles();
-    toast(done > 1 ? `${done} 个文件上传完成，已收成一组` : '上传完成', 'good');
+    await refreshWorks();
+    toast('发布成功，去作品页看看它吧', 'good');
   } catch (err) {
     hint('upload-hint', done
-      ? `已传好 ${done} 个，剩下的没成功：${friendlyError(err)}`
+      ? `附件传了 ${done} 个，但发布失败：${friendlyError(err)}`
       : friendlyError(err), 'bad');
   } finally {
     uploading = false;
@@ -1697,6 +2227,21 @@ function bindUploadBox() {
     take(e.dataTransfer.files);
   });
   input.addEventListener('change', () => take(input.files));
+
+  // 自定义标签：回车加入
+  const custom = $('#tag-custom');
+  if (custom) {
+    custom.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const t = cleanText(custom.value, 12);
+      if (!t) return;
+      if (state.workTags.length >= 6) { toast('最多 6 个标签', 'bad'); return; }
+      if (!state.workTags.includes(t)) state.workTags.push(t);
+      custom.value = '';
+      renderTagPicker();
+    });
+  }
 }
 
 /* ================= 启动 ================= */
@@ -1741,8 +2286,15 @@ function bindEvents() {
   window.addEventListener('hashchange', () => handleRoute());
   $('#post-form').addEventListener('submit', submitPost);
   $('#reply-form').addEventListener('submit', submitReply);
-  $('#upload-form').addEventListener('submit', submitUpload);
+  $('#work-form').addEventListener('submit', submitWork);
   $('#admin-btn').addEventListener('click', enterAdmin);
+
+  $('#login-btn').addEventListener('click', () => openAuth('login'));
+  $('#auth-form').addEventListener('submit', submitAuth);
+  $('#auth-switch').addEventListener('click', () => {
+    openAuth(state.authMode === 'login' ? 'register' : 'login');
+  });
+  $('#auth-sheet').addEventListener('click', (e) => { if (e.target.id === 'auth-sheet') closeAuth(); });
 
   $$('[data-refresh]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -1750,15 +2302,15 @@ function bindEvents() {
       btn.disabled = true;
       try {
         if (kind === 'posts') await refreshCommunity();
-        else await refreshFiles();
+        else if (kind === 'works') await refreshWorks();
         toast('已刷新', 'good');
       } catch (e) { toast(friendlyError(e), 'bad'); }
       btn.disabled = false;
     });
   });
 
-  $('#batch-close').addEventListener('click', closeBatch);
-  $('#batch-view').addEventListener('click', (e) => { if (e.target.id === 'batch-view') closeBatch(); });
+  $('#work-close').addEventListener('click', closeWork);
+  $('#work-view').addEventListener('click', (e) => { if (e.target.id === 'work-view') closeWork(); });
 
   $('#lightbox').addEventListener('click', () => {
     $('#lightbox').hidden = true;
@@ -1767,7 +2319,8 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!$('#lightbox').hidden) $('#lightbox').hidden = true;
-      else closeBatch();
+      else if ($('#work-view') && !$('#work-view').hidden) closeWork();
+      else if ($('#auth-sheet') && !$('#auth-sheet').hidden) closeAuth();
     }
   });
   document.addEventListener('visibilitychange', () => {
@@ -1779,8 +2332,17 @@ function bindEvents() {
   bindUploadBox();
 }
 
-function init() {
+async function init() {
   applyConfig();
+  state.user = loadUser();
+  renderUser();
+  if (state.demo) {
+    state.tags = DEMO.tags.map((name) => ({ name }));
+  } else {
+    try { state.tags = await DB.tags(); } catch (_) { state.tags = []; }
+  }
+  renderTagbar();
+  renderTagPicker();
   bindEvents();
   handleRoute();
 }
