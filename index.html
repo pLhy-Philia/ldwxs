@@ -1783,7 +1783,10 @@ if (!email) {
   let resolved = null;
   try {
     resolved = await DB.rpc('login_email_for', { p_nickname: String(account).trim(), p_password: password });
-  } catch (_) { resolved = null; }
+  } catch (e) {
+    // 真正的网络/接口错误要暴露出来，别伪装成密码错误
+    throw new Error('登录检查失败：' + friendlyError(e));
+  }
   if (!resolved) throw new Error('账号或密码不对，再试一次');
   email = resolved;
 }
