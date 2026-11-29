@@ -1398,6 +1398,8 @@ state.viewed.add(w.id);
 w.view_count = (w.view_count || 0) + 1;
 if (!state.demo) DB.rpc('work_viewed', { p_work_id: w.id }).catch(() => {});
 }
+// 清掉上次打开残留的统计条，避免堆叠
+document.querySelectorAll('#work-view .work-stats-bar').forEach((el) => el.remove());
 const liked = state.likedIds.has(w.id);
 const statsBox = h('div', { class: 'work-stats-bar' },
 h('button', { class: 'btn small' + (liked ? ' primary' : ''), type: 'button', onclick: () => toggleLike(w) },
