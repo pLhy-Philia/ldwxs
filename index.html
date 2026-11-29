@@ -1758,15 +1758,36 @@ return true;
 } catch (_) { return false; }
 }
 
+async function authPost(path, body, timeout = 20000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    return await fetch(baseUrl() + path, {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { apikey: String(CONFIG.supabaseAnonKey).trim(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('网络超时，稍后再试');
+    throw new Error('连不上服务器，检查手机网络后再试');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function doAuthLogin(account, password) {
-const email = String(account).includes('@')
-? String(account).toLowerCase().trim()
-: internalEmail(account);
-const r = await fetch(baseUrl() + '/auth/v1/token?grant_type=password', {
-method: 'POST',
-headers: { apikey: String(CONFIG.supabaseAnonKey).trim(), 'Content-Type': 'application/json' },
-body: JSON.stringify({ email, password }),
-});
+// 填了邮箱的账号：邮箱就是登录名；只填昵称：先去数据库换成登录邮箱（要密码正确才返回）
+let email = String(account).includes('@') ? String(account).toLowerCase().trim() : '';
+if (!email) {
+  let resolved = null;
+  try {
+    resolved = await DB.rpc('login_email_for', { p_nickname: String(account).trim(), p_password: password });
+  } catch (_) { resolved = null; }
+  if (!resolved) throw new Error('账号或密码不对，再试一次');
+  email = resolved;
+}
+const r = await authPost('/auth/v1/token?grant_type=password', { email, password });
 const j = await r.json().catch(() => ({}));
 if (!r.ok) {
 const msg = j.msg || j.error_description || '登录失败，稍后再试';
@@ -1804,7 +1825,7 @@ const err = await DB.rpc('register_user', {
 p_nickname: nickname,
 p_email: cleanText(emailOpt, 128),
 p_password: password,
-});
+}, 30000);
 if (err && err.error) throw new Error(err.error);
 }
 
@@ -1858,7 +1879,14 @@ toast('欢迎回来，继续写吧', 'good');
 }
 closeAuth();
 } catch (err) {
-hint(friendlyError(err), 'bad');
+const msg = friendlyError(err);
+if (/昵称已经有人用/.test(msg)) {
+hint(msg + ' 如果就是你自己注册的，点左下角「已有账号？去登录」。', 'bad');
+} else if (/邮箱已经注册过/.test(msg)) {
+hint('这个邮箱注册过了，用邮箱登录吧（点左下角切换）。', 'bad');
+} else {
+hint(msg, 'bad');
+}
 } finally {
 setBusy(btn, false);
 }
