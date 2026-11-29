@@ -2441,6 +2441,7 @@ async function init() {
 applyConfig();
 state.user = loadUser();
 renderUser();
+bindEvents(); // 先绑事件：标签接口再慢也不影响登录按钮
 if (state.demo) {
 state.tags = DEMO.tags.map((name) => ({ name }));
 } else {
@@ -2448,7 +2449,6 @@ try { state.tags = await DB.tags(); } catch (_) { state.tags = []; }
 }
 renderTagbar();
 renderTagPicker();
-bindEvents();
 handleRoute();
 }
 
