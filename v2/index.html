@@ -727,7 +727,7 @@ input:focus, textarea:focus {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300924</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300937</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -819,7 +819,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611300924',
+  build: '202611300937',
   events: false,
   tags: -1,
   user: null,
@@ -1129,7 +1129,7 @@ return null;
 const DB = {
 async posts(limit) {
 return api(`/rest/v1/posts?select=id,nickname,title,body,created_at,is_hidden,replies(count)` +
-`&is_hidden=eq.false&order=sort_at.desc,id.desc&limit=${limit}`);
+`&is_hidden=eq.false&order=created_at.desc&limit=${limit}`);
 },
 async post(id) {
 const rows = await api(`/rest/v1/posts?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
@@ -1155,7 +1155,7 @@ async rpc(fn, args) {
 return api('/rest/v1/rpc/' + fn, { method: 'POST', body: args });
 },
 async works(tag, limit) {
-let q = `/rest/v1/works?select=*&is_hidden=eq.false&order=created_at.desc&limit=${limit}`;
+let q = `/rest/v1/works?select=*&is_hidden=eq.false&order=sort_at.desc,id.desc&limit=${limit}`;
 if (tag) q += `&tags=ov.${encodeURIComponent('{' + tag + '}')}`;
 return api(q);
 },
