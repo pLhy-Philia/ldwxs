@@ -729,6 +729,21 @@ footer::before, .site-footer::before {
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--line) 90%, transparent) 30%, color-mix(in srgb, var(--line) 90%, transparent) 70%, transparent);
   border-radius: 999px;
 }
+
+/* 拍摄时间：小字，前面一颗淡红圆点 */
+.meta .shot-at {
+  position: relative;
+  padding-left: .62rem;
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.meta .shot-at::before {
+  content: "";
+  position: absolute; left: 0; top: .52em;
+  width: 4px; height: 4px; border-radius: 50%;
+  background: linear-gradient(160deg, #ff6a70, var(--red));
+  opacity: .8;
+}
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -937,7 +952,7 @@ footer::before, .site-footer::before {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300959</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301019</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1037,7 +1052,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611300959',
+  build: '202611301019',
   events: false,
   tags: -1,
   user: null,
@@ -1098,6 +1113,11 @@ if (value === null) localStorage.removeItem(key);
 else localStorage.setItem(key, value);
 } catch (_) { /* 隐私模式忽略 */ }
 return null;
+}
+
+function fmtShot(d) {
+const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+return m ? `${m[1]}.${m[2]}.${m[3]}` : String(d || '');
 }
 
 function fmtRel(iso) {
@@ -1606,7 +1626,8 @@ w.body ? h('p', { class: 'excerpt' }, w.body) : null,
 tags.length ? h('div', { class: 'work-tags' }, tags) : null,
 metaRow(
 whoEl(w.owner, profiles),
-h('span', { title: fmtAbs(w.created_at) }, fmtRel(w.created_at)),
+h('span', { class: w.shot_at ? 'shot-at' : '', title: w.shot_at ? '拍摄 / 写作时间' : fmtAbs(w.created_at) },
+w.shot_at ? fmtShot(w.shot_at) : fmtRel(w.created_at)),
 h('span', { class: 'work-stats' }, `👁 ${w.view_count || 0} · ❤ ${w.like_count || 0}`),
 ),
 ));
@@ -1690,7 +1711,7 @@ $('#work-author').replaceChildren(
 author.avatar_url ? h('img', { class: 'who-avatar lg', src: author.avatar_url, alt: '' }) : null,
 h('div', {},
 h('div', { class: 'work-who-name' }, author.nickname || 'LuDao文学社'),
-h('div', { class: 'work-who-bio' }, author.bio || ''),
+h('div', { class: 'work-who-bio' }, w.shot_at ? '拍摄 / 写作于 ' + fmtShot(w.shot_at) : (author.bio || '')),
 ),
 );
 $('#work-body').replaceChildren();
