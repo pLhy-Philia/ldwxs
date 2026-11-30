@@ -990,7 +990,7 @@ footer::before, .site-footer::before {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301039</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301041</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1090,7 +1090,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611301039',
+  build: '202611301041',
   events: false,
   tags: -1,
   user: null,
@@ -1750,7 +1750,7 @@ async function refreshFilesView() {
 const list = $('#file-list');
 if (!list) return;
 list.__sig = null;
-const files = state.demo ? DEMO.files : await DB.allFiles();
+const files = (state.demo ? DEMO.files : await DB.allFiles()).filter((f) => !f.batch_id); // 只列零散文件，作品里的图去作品里看
 renderFileList(list, files);
 }
 
