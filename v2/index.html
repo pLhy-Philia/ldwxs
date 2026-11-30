@@ -528,6 +528,207 @@ input:focus, textarea:focus {
 .edit-file .ops { position: absolute; inset: auto 0 0 0; display: flex; gap: 2px; padding: 2px; background: rgba(0,0,0,.55); }
 .edit-file .ops button { flex: 1; border: 0; background: transparent; color: #fff; font-size: 12px; padding: 3px 0; cursor: pointer; }
 .edit-add-file { margin-top: .2rem; }
+
+/* =========================================================
+   2026-11-30 视觉改版
+   参考：SF24（黑/法拉利红/白）＋ SF25 蒙扎特涂（米白主调）
+   规则：红色仅作点缀（<20%），不用生硬的直线，一律渐变+圆角
+   ========================================================= */
+:root {
+  --bg: #f7f3e8;
+  --bg-soft: #efe9da;
+  --card: #fffdf7;
+  --text: #24211d;
+  --muted: #7c7469;
+  --line: #e9e0d0;
+  --line-soft: #f1ebdd;
+  --accent: #232019;
+  --accent-soft: #f1eadd;
+  --dot: #c8102e;
+  --red: #c8102e;
+  --mist: #e8eee9;
+  --sky: #e7eef3;
+  --thread: rgba(200, 16, 46, .35);
+  --shadow: 0 1px 2px rgba(64, 46, 24, .04), 0 18px 40px -28px rgba(64, 46, 24, .38);
+  --radius: 18px;
+  --radius-sm: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14110f;
+    --bg-soft: #1e1a16;
+    --card: #1b1714;
+    --text: #f0e9dd;
+    --muted: #a79a8a;
+    --line: #302821;
+    --line-soft: #251f1a;
+    --accent: #f0e9dd;
+    --accent-soft: #262019;
+    --dot: #e8404c;
+    --red: #e8404c;
+    --mist: #1f2624;
+    --sky: #1c2329;
+    --thread: rgba(232, 64, 76, .35);
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 18px 40px -28px rgba(0, 0, 0, .8);
+  }
+}
+
+body {
+  background:
+    radial-gradient(1200px 520px at 8% -8%, color-mix(in srgb, var(--mist) 55%, transparent), transparent 62%),
+    radial-gradient(900px 460px at 92% 4%, color-mix(in srgb, var(--sky) 45%, transparent), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* 顶栏：磨砂 + 两端渐隐的细线（圆角，不是直白一条） */
+.topbar {
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  backdrop-filter: saturate(140%) blur(14px);
+  -webkit-backdrop-filter: saturate(140%) blur(14px);
+  border-bottom: 0;
+}
+.topbar::before {
+  content: "";
+  position: absolute; left: 14%; right: 14%; bottom: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--thread) 22%, color-mix(in srgb, var(--red) 32%, transparent) 50%, var(--thread) 78%, transparent);
+  border-radius: 999px;
+  opacity: .55;
+}
+.brand-dot {
+  width: 16px; height: 16px; border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 30%, #ff5a63 0%, var(--red) 42%, #8e0b1f 100%);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 10%, transparent), 0 4px 10px -4px color-mix(in srgb, var(--red) 55%, transparent);
+}
+
+/* 导航：药丸，选中用淡底 + 小红点 */
+.nav a {
+  border-radius: 999px;
+  padding: .38rem .72rem;
+  transition: background .18s ease, color .18s ease;
+}
+.nav a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 80%, transparent);
+}
+.nav a[aria-current="page"]::before {
+  content: "";
+  display: inline-block; width: 5px; height: 5px; margin-right: .38rem;
+  border-radius: 50%; vertical-align: middle;
+  background: linear-gradient(160deg, #ff6a70, var(--red));
+}
+
+/* 标题：下划线是一道两端渐隐的圆角短线 */
+.section-head h2, .view-head h2 {
+  position: relative;
+  padding-bottom: .34rem;
+}
+.section-head h2::after, .view-head h2::after {
+  content: "";
+  position: absolute; left: 0; bottom: 0; width: 46px; height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--red), color-mix(in srgb, var(--red) 35%, transparent) 70%, transparent);
+  opacity: .75;
+}
+
+/* 卡片：更大圆角、更淡的边、悬浮时微抬 */
+.card, .post, .file, .sheet-box, .post-full, .reply {
+  border-radius: var(--radius);
+  border-color: color-mix(in srgb, var(--line) 78%, transparent);
+  box-shadow: var(--shadow);
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.post:hover, .work:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 2px 4px rgba(64,46,24,.05), 0 26px 50px -30px rgba(64,46,24,.45);
+}
+
+/* 按钮：全圆角；主按钮墨黑，红色只出现在很小的角标上 */
+.btn {
+  border-radius: 999px;
+  border-color: color-mix(in srgb, var(--line) 85%, transparent);
+  transition: transform .16s ease, background .18s ease, border-color .18s ease;
+}
+.btn.primary {
+  background: linear-gradient(160deg, #2c2822, var(--accent));
+  border: 0;
+  color: var(--card);
+  box-shadow: 0 8px 18px -12px rgba(0,0,0,.5);
+}
+.btn.primary::after {
+  content: "";
+  display: inline-block; width: 5px; height: 5px; margin-left: .5rem;
+  border-radius: 50%; background: linear-gradient(160deg, #ff6a70, var(--red));
+  vertical-align: middle;
+}
+.btn.ghost { color: var(--muted); }
+.btn.ghost:hover { background: var(--accent-soft); color: var(--text); }
+
+/* 标签 / 筛选片 */
+.chip, .tag {
+  border-radius: 999px !important;
+  border-color: transparent !important;
+  background: var(--mist) !important;
+  color: color-mix(in srgb, var(--text) 78%, transparent) !important;
+}
+.chip.active, .chip[aria-pressed="true"] {
+  background: var(--accent) !important;
+  color: var(--card) !important;
+}
+.chip.active::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; margin-right: .35rem; background: var(--red); vertical-align: middle; }
+
+/* 作品卡 */
+.work { border-radius: var(--radius); overflow: hidden; }
+.work-cover, .work-cover img { border-radius: 0; }
+.work-cover img { transition: transform .45s ease; }
+.work:hover .work-cover img { transform: scale(1.02); }
+
+/* 观看 / 点赞条：淡渐变药丸 */
+.work-stats-bar {
+  display: inline-flex; align-items: center; gap: .5rem;
+  padding: .35rem .5rem .35rem .75rem;
+  border-radius: 999px;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--mist) 70%, transparent), color-mix(in srgb, var(--sky) 55%, transparent));
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+/* 输入框 */
+input, textarea, select {
+  border-radius: 12px !important;
+  border-color: color-mix(in srgb, var(--line) 90%, transparent) !important;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+input:focus, textarea:focus, select:focus {
+  outline: 0;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line)) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+/* 上传拖放区 */
+.drop { border-radius: var(--radius); border-style: dashed; border-color: color-mix(in srgb, var(--line) 90%, transparent); }
+.drop:hover, .drop.over { border-color: color-mix(in srgb, var(--red) 30%, var(--line)); background: color-mix(in srgb, var(--mist) 55%, transparent); }
+
+/* 进度条：红→淡的渐变 */
+.progress-bar { background: linear-gradient(90deg, color-mix(in srgb, var(--red) 70%, #fff), var(--red)); border-radius: 999px; }
+
+/* 统计三格 */
+.stats { border-radius: var(--radius); }
+.stats > * { border-radius: var(--radius-sm); }
+
+/* 浮层 */
+.sheet-box { border-radius: 22px; }
+.sheet { background: color-mix(in srgb, #141210 42%, transparent); backdrop-filter: blur(3px); }
+
+/* 页脚细分隔线 */
+footer, .site-footer { border-top: 0; }
+footer::before, .site-footer::before {
+  content: ""; display: block; height: 2px; margin-bottom: 1.1rem;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--line) 90%, transparent) 30%, color-mix(in srgb, var(--line) 90%, transparent) 70%, transparent);
+  border-radius: 999px;
+}
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -736,7 +937,7 @@ input:focus, textarea:focus {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300956</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300959</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -836,7 +1037,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611300956',
+  build: '202611300959',
   events: false,
   tags: -1,
   user: null,
