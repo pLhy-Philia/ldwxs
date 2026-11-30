@@ -727,7 +727,7 @@ input:focus, textarea:focus {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300937</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300939</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -819,7 +819,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611300937',
+  build: '202611300939',
   events: false,
   tags: -1,
   user: null,
@@ -2446,6 +2446,7 @@ body,
 tags,
 ...(shotAt ? { shot_at: shotAt } : {}),
 });
+uploading = false; // 先解锁，避免紧接着的提交被当成"正在上传"而忽略
 form.elements.title.value = '';
 form.elements.body.value = '';
 if (form.elements.shot_at) form.elements.shot_at.value = '';
