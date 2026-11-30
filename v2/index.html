@@ -519,6 +519,15 @@ input:focus, textarea:focus {
 
 /* 登录后用账号昵称，不再显示昵称输入框 */
 .is-user .nick-field { display: none; }
+
+/* 编辑作品里的图片管理 */
+.edit-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: .5rem; margin: .4rem 0; }
+.edit-files:empty { display: none; }
+.edit-file { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #eee; }
+.edit-file img { width: 100%; height: 84px; object-fit: cover; display: block; }
+.edit-file .ops { position: absolute; inset: auto 0 0 0; display: flex; gap: 2px; padding: 2px; background: rgba(0,0,0,.55); }
+.edit-file .ops button { flex: 1; border: 0; background: transparent; color: #fff; font-size: 12px; padding: 3px 0; cursor: pointer; }
+.edit-add-file { margin-top: .2rem; }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -727,7 +736,7 @@ input:focus, textarea:focus {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300949</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300956</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -762,6 +771,14 @@ input:focus, textarea:focus {
     <label class="field"><span>正文</span><textarea name="body" rows="4" maxlength="20000"></textarea></label>
     <label class="field"><span>标签（空格或逗号分隔，最多 6 个）</span><input type="text" name="tags" maxlength="200"></label>
     <label class="field"><span>拍摄 / 写作时间</span><input type="date" name="shot_at"></label>
+    <div class="field">
+      <span>图片（可增删、可调顺序）</span>
+      <div id="edit-files" class="edit-files"></div>
+      <label class="btn small ghost add-file-btn">
+        添加图片
+        <input type="file" id="edit-add" accept="image/*" multiple hidden>
+      </label>
+    </div>
     <p class="hint" id="edit-hint"></p>
     <div class="form-foot">
       <button class="btn ghost" type="button" id="edit-cancel">取消</button>
@@ -819,7 +836,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611300949',
+  build: '202611300956',
   events: false,
   tags: -1,
   user: null,
@@ -1202,6 +1219,19 @@ return api(`/rest/v1/profiles?id=eq.${encodeURIComponent(id)}`, {
 method: 'PATCH', body: row, prefer: 'return=representation',
 });
 },
+async deleteFile(id) {
+return api(`/rest/v1/files?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', prefer: 'return=minimal' });
+},
+async renameFile(id, name) {
+return api(`/rest/v1/files?id=eq.${encodeURIComponent(id)}`, {
+method: 'PATCH', body: { name }, prefer: 'return=minimal',
+});
+},
+async deleteObject(bucket, path) {
+return api(`/storage/v1/object/${bucket}/${String(path).split('/').map(encodeURIComponent).join('/')}`, {
+method: 'DELETE',
+});
+},
 async updateWork(id, row) {
 return api(`/rest/v1/works?id=eq.${encodeURIComponent(id)}`, {
 method: 'PATCH', body: row, prefer: 'return=representation',
@@ -1506,18 +1536,89 @@ document.body.style.overflow = 'hidden';
 }
 
 let editingId = null;
+let editingBatch = null;
+let editFiles = [];
 
 function openEdit(w) {
 if (!state.user || w.owner !== state.user.id) { toast('只能编辑自己的作品', 'bad'); return; }
 editingId = w.id;
+editingBatch = w.batch_id;
 const f = $('#edit-form');
 f.elements.title.value = w.title || '';
 f.elements.body.value = w.body || '';
 f.elements.tags.value = (w.tags || []).join(' ');
 f.elements.shot_at.value = w.shot_at || '';
+const all = filesOfBatch(state.allFiles || [], w.batch_id);
+editFiles = sortBatchFiles(all).map((x) => ({ ...x }));
+renderEditFiles();
 $('#edit-hint').textContent = '';
 $('#edit-sheet').hidden = false;
 document.body.style.overflow = 'hidden';
+}
+
+function renderEditFiles() {
+const box = $('#edit-files');
+if (!box) return;
+box.replaceChildren();
+if (!editFiles.length) { box.replaceChildren(); return; }
+editFiles.forEach((f, i) => {
+const cell = h('div', { class: 'edit-file' },
+h('img', { src: publicUrl(f.path), alt: '', loading: 'lazy' }),
+h('div', { class: 'ops' },
+h('button', { type: 'button', title: '前移', onclick: () => moveEditFile(i, -1) }, '↑'),
+h('button', { type: 'button', title: '后移', onclick: () => moveEditFile(i, 1) }, '↓'),
+h('button', { type: 'button', title: '删除', onclick: () => removeEditFile(i) }, '✕'),
+),
+);
+box.append(cell);
+});
+}
+
+function moveEditFile(i, dir) {
+const j = i + dir;
+if (j < 0 || j >= editFiles.length) return;
+const a = editFiles[i];
+editFiles[i] = editFiles[j];
+editFiles[j] = a;
+renderEditFiles();
+}
+
+async function removeEditFile(i) {
+const f = editFiles[i];
+if (!f) return;
+if (!confirm('删掉这张图片？')) return;
+editFiles.splice(i, 1);
+renderEditFiles();
+try { await DB.deleteFile(f.id); } catch (_) { /* 行删失败也能继续 */ }
+try { await DB.deleteObject('uploads', f.path); } catch (_) { /* 对象删不掉就先留着 */ }
+}
+
+async function addEditFiles(e) {
+const files = Array.from((e.currentTarget.files || []));
+e.currentTarget.value = '';
+if (!files.length) return;
+if (!state.user) { toast('先登录', 'bad'); return; }
+$('#edit-hint').textContent = '正在上传…';
+const start = editFiles.length;
+for (let i = 0; i < files.length; i++) {
+const raw = files[i];
+const ready = await maybeCompress(raw);
+const ext = (ready.type === 'image/png' ? 'png' : 'jpg');
+const obj = uuid() + '.' + ext;
+try {
+await uploadObject(obj, ready, () => {}, 'uploads');
+} catch (err) { $('#edit-hint').textContent = friendlyError(err); return; }
+const row = {
+id: 'tmp-' + Date.now() + '-' + i,
+name: `${start + i + 1}.${ext}`,
+path: obj,
+size: ready.size,
+mime: ready.type || 'image/jpeg',
+};
+editFiles.push(row);
+}
+renderEditFiles();
+$('#edit-hint').textContent = '';
 }
 
 function closeEdit() {
@@ -1535,6 +1636,23 @@ const tags = [...new Set(String(f.elements.tags.value || '').split(/[,，\s]+/).
 const shotAt = String(f.elements.shot_at.value || '').trim();
 try {
 await DB.updateWork(editingId, { title, body, tags, shot_at: shotAt || null });
+for (let i = 0; i < editFiles.length; i++) {
+const f = editFiles[i];
+const wantName = `${title || '作品'} ${String(i + 1).padStart(2, '0')}.${(f.mime || 'image/jpeg').split('/')[1] || 'jpg'}`;
+if (String(f.id).startsWith('tmp-')) {
+await DB.addFile({
+nickname: state.user.nickname || '匿名',
+description: title,
+name: wantName,
+path: f.path,
+size: f.size || 0,
+mime: f.mime || 'image/jpeg',
+batch_id: editingBatch,
+});
+} else if (f.name !== wantName) {
+await DB.renameFile(f.id, wantName).catch(() => {});
+}
+}
 closeEdit();
 closeWork();
 await refreshWorks();
@@ -2566,6 +2684,7 @@ $('#auth-sheet').addEventListener('click', (e) => { if (e.target.id === 'auth-sh
 $('#edit-form').addEventListener('submit', submitEdit);
 $('#edit-cancel').addEventListener('click', closeEdit);
 $('#edit-sheet').addEventListener('click', (e) => { if (e.target.id === 'edit-sheet') closeEdit(); });
+$('#edit-add').addEventListener('change', addEditFiles);
 
 $$('[data-refresh]').forEach((btn) => {
 btn.addEventListener('click', async () => {
