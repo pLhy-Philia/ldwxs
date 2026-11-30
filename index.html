@@ -667,18 +667,28 @@ body {
 .btn.ghost { color: var(--muted); }
 .btn.ghost:hover { background: var(--accent-soft); color: var(--text); }
 
-/* 标签 / 筛选片 */
+/* 标签 / 筛选片（选中态用 .on，别用 !important 盖掉它） */
 .chip, .tag {
-  border-radius: 999px !important;
-  border-color: transparent !important;
-  background: var(--mist) !important;
-  color: color-mix(in srgb, var(--text) 78%, transparent) !important;
+  border-radius: 999px;
+  border-color: transparent;
+  background: var(--mist);
+  color: color-mix(in srgb, var(--text) 78%, transparent);
+  transition: background .16s ease, color .16s ease, transform .12s ease;
 }
-.chip.active, .chip[aria-pressed="true"] {
-  background: var(--accent) !important;
-  color: var(--card) !important;
+.chip:hover { background: color-mix(in srgb, var(--mist) 70%, var(--accent-soft)); color: var(--text); }
+.chip.on, .chip.active, .chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--card);
+  box-shadow: 0 6px 14px -10px rgba(0, 0, 0, .55);
 }
-.chip.active::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; margin-right: .35rem; background: var(--red); vertical-align: middle; }
+.chip.on::before, .chip.active::before {
+  content: "";
+  display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+  margin-right: .38rem; vertical-align: middle;
+  background: linear-gradient(160deg, #ff6a70, var(--red));
+}
+.chip.on:hover { background: color-mix(in srgb, var(--accent) 88%, #000); color: var(--card); }
 
 /* 作品卡 */
 .work { border-radius: var(--radius); overflow: hidden; }
@@ -990,7 +1000,7 @@ footer::before, .site-footer::before {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301041</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301059</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1090,7 +1100,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611301041',
+  build: '202611301059',
   events: false,
   tags: -1,
   user: null,
