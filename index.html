@@ -744,6 +744,22 @@ footer::before, .site-footer::before {
   background: linear-gradient(160deg, #ff6a70, var(--red));
   opacity: .8;
 }
+
+/* 文件页：已选列表 */
+.chosen { display: flex; flex-wrap: wrap; gap: .4rem; }
+.chosen:empty { display: none; }
+.chosen-item {
+  display: inline-flex; align-items: center; gap: .45rem;
+  padding: .28rem .35rem .28rem .7rem;
+  border-radius: 999px; background: var(--mist);
+  font-size: .8rem; max-width: 100%;
+}
+.chosen-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 15ch; }
+.chosen-x {
+  border: 0; background: transparent; color: var(--muted);
+  width: 20px; height: 20px; border-radius: 50%; cursor: pointer; line-height: 1;
+}
+.chosen-x:hover { background: var(--accent-soft); color: var(--text); }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -928,6 +944,28 @@ footer::before, .site-footer::before {
   </section>
 
   <!-- ========== 关于 ========== -->
+  <!-- ========== 文件（上传 / 下载） ========== -->
+  <section id="view-files" class="view" hidden>
+    <div class="view-head">
+      <h2>文件</h2>
+      <p class="page-lede">零散文件放这里，谁都能下载。作品里的图片请去「作品」看。</p>
+    </div>
+    <form id="file-form" class="form card">
+      <label class="drop" id="fdrop">
+        <input type="file" id="finput" multiple hidden>
+        <span class="drop-icon" aria-hidden="true">＋</span>
+        <span class="drop-text">点击选择文件，或拖进来，可多选</span>
+        <span class="drop-sub">需要登录 · 单个不超过 <span data-max-mb>25</span> MB</span>
+      </label>
+      <div id="fchosen" class="chosen"></div>
+      <p class="hint" id="file-hint"></p>
+      <div class="form-foot">
+        <button class="btn primary" type="submit" id="file-submit">上传</button>
+      </div>
+    </form>
+    <div class="grid" id="file-list"></div>
+  </section>
+
   <section id="view-about" class="view" hidden>
     <h1>关于</h1>
     <div class="card prose">
@@ -952,7 +990,7 @@ footer::before, .site-footer::before {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301019</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301039</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1052,7 +1090,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611301019',
+  build: '202611301039',
   events: false,
   tags: -1,
   user: null,
@@ -1650,6 +1688,94 @@ target.append(emptyBox(emptyText || '还没有人发帖。来当第一个吧 �
 return;
 }
 posts.forEach((p) => target.append(postCard(p)));
+}
+
+/* ================= 文件页（上传 / 下载） ================= */
+let fileQueue = [];
+
+function renderFileQueue() {
+const box = $('#fchosen');
+if (!box) return;
+box.replaceChildren();
+box.hidden = !fileQueue.length;
+fileQueue.forEach((f) => {
+box.append(h('span', { class: 'chosen-item' },
+h('span', { class: 'chosen-name' }, f.name),
+h('button', { class: 'chosen-x', type: 'button', 'aria-label': '移除', onclick: () => {
+fileQueue = fileQueue.filter((x) => x !== f);
+renderFileQueue();
+} }, '×'),
+));
+});
+}
+
+async function submitFileForm(e) {
+e.preventDefault();
+if (!state.user) { hint('file-hint', '上传文件要先登录', 'bad'); return; }
+if (!fileQueue.length) { hint('file-hint', '先选一个文件', 'bad'); return; }
+const btn = $('#file-submit');
+btn.disabled = true;
+hint('file-hint', '正在上传…', '');
+let ok = 0;
+for (const raw of fileQueue.slice()) {
+try {
+const ready = await maybeCompress(raw);
+const obj = uuid() + (ready.name && ready.name.includes('.') ? '.' + ready.name.split('.').pop() : '');
+await uploadObject(obj, ready, () => {}, 'uploads');
+await DB.addFile({
+nickname: state.user.nickname || '匿名',
+description: '',
+name: raw.name,
+path: obj,
+size: ready.size,
+mime: ready.type || 'application/octet-stream',
+batch_id: null,
+});
+ok += 1;
+fileQueue = fileQueue.filter((x) => x !== raw);
+} catch (err) {
+hint('file-hint', friendlyError(err), 'bad');
+break;
+}
+}
+renderFileQueue();
+btn.disabled = false;
+if (ok) {
+hint('file-hint', `已上传 ${ok} 个文件`, 'good');
+await refreshFilesView();
+}
+}
+
+async function refreshFilesView() {
+const list = $('#file-list');
+if (!list) return;
+list.__sig = null;
+const files = state.demo ? DEMO.files : await DB.allFiles();
+renderFileList(list, files);
+}
+
+function renderFileList(list, files) {
+const sig = 'f|' + (files || []).map((f) => f.id).join(',');
+if (list.__sig === sig) return;
+list.__sig = sig;
+list.replaceChildren();
+if (!files || !files.length) { list.append(emptyBox('还没有文件。传一个试试？')); return; }
+files.forEach((f) => {
+const isImg = /^image\//.test(f.mime || '');
+const thumb = isImg
+? h('div', { class: 'thumb' }, h('img', { src: publicUrl(f.path), alt: '', loading: 'lazy' }))
+: h('div', { class: 'thumb' }, h('span', { class: 'ext' }, (f.name || '').split('.').pop()?.slice(0, 6).toUpperCase() || 'FILE'));
+list.append(h('article', { class: 'file card' },
+thumb,
+h('div', { class: 'body' },
+h('span', { class: 'name' }, f.name || '文件'),
+h('span', { class: 'sub' }, `${fmtSize(f.size)} · ${f.nickname || '匿名'}`),
+h('div', { class: 'file-actions' },
+h('button', { class: 'btn small', type: 'button', onclick: () => downloadFile(f) }, '下载'),
+),
+),
+));
+});
 }
 
 function renderWorks(target, works, files, profiles, emptyText) {
@@ -2405,11 +2531,11 @@ if (!parts.length) return { name: 'home' };
 if (parts[0] === 'post' && parts[1]) return { name: 'post', id: parts[1] };
 if (parts[0] === 'u' && parts[1]) return { name: 'profile', nick: parts[1] };
 if (parts[0] === 'me') return { name: 'profile', nick: 'me' };
-if (['community', 'works', 'about'].includes(parts[0])) return { name: parts[0] };
+if (['community', 'works', 'files', 'about'].includes(parts[0])) return { name: parts[0] };
 return { name: 'home' };
 }
 
-const VIEW_LABEL = { home: '', community: '社区', works: '作品', profile: '个人主页', about: '关于' };
+const VIEW_LABEL = { home: '', community: '社区', works: '作品', files: '文件', profile: '个人主页', about: '关于' };
 
 async function fetchWorksData(tag, limit) {
 if (state.demo) return { works: DEMO.works.slice(0, limit), files: DEMO.files, profiles: {} };
@@ -2592,6 +2718,7 @@ if (seq !== state.seq) return Promise.resolve();
 if (r.name === 'home') return refreshHome(seq);
 if (r.name === 'community') return refreshCommunity(seq);
 if (r.name === 'works') return refreshWorks(seq);
+if (r.name === 'files') return refreshFilesView();
 if (r.name === 'profile') return refreshProfile(seq);
 if (r.name === 'post') return refreshPost(r.id, seq);
 return Promise.resolve();
@@ -2907,6 +3034,25 @@ $('#edit-form').addEventListener('submit', submitEdit);
 $('#edit-cancel').addEventListener('click', closeEdit);
 $('#edit-sheet').addEventListener('click', (e) => { if (e.target.id === 'edit-sheet') closeEdit(); });
 $('#edit-add').addEventListener('change', addEditFiles);
+
+// 文件页
+const fdrop = $('#fdrop');
+const finput = $('#finput');
+const takeFiles = (list) => {
+const incoming = Array.from(list || []);
+if (!incoming.length) return;
+fileQueue = fileQueue.concat(incoming);
+renderFileQueue();
+hint('file-hint', '');
+};
+if (fdrop && finput) {
+fdrop.addEventListener('dragover', (e) => { e.preventDefault(); fdrop.classList.add('over'); });
+fdrop.addEventListener('dragleave', () => fdrop.classList.remove('over'));
+fdrop.addEventListener('drop', (e) => { e.preventDefault(); fdrop.classList.remove('over'); takeFiles(e.dataTransfer.files); });
+finput.addEventListener('change', () => { takeFiles(finput.files); finput.value = ''; });
+const ff = $('#file-form');
+if (ff) ff.addEventListener('submit', submitFileForm);
+}
 
 $$('[data-refresh]').forEach((btn) => {
 btn.addEventListener('click', async () => {
