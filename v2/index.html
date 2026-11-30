@@ -770,6 +770,17 @@ footer::before, .site-footer::before {
   width: 20px; height: 20px; border-radius: 50%; cursor: pointer; line-height: 1;
 }
 .chosen-x:hover { background: var(--accent-soft); color: var(--text); }
+
+/* 作品评论区 */
+.comments { margin-top: 1.4rem; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); padding-top: 1rem; }
+.comments-title { font-size: 1rem; margin-bottom: .7rem; }
+.comment-list { display: grid; gap: .55rem; margin-bottom: .9rem; }
+.comment { padding: .65rem .8rem; border-radius: 14px; background: color-mix(in srgb, var(--mist) 55%, transparent); }
+.comment .comment-meta { display: flex; gap: .6rem; align-items: baseline; font-size: .76rem; color: var(--muted); margin-bottom: .2rem; }
+.comment .comment-name { color: var(--text); font-weight: 600; }
+.comment .comment-body { white-space: pre-wrap; font-size: .92rem; }
+.comment-form { display: grid; gap: .5rem; }
+.comment-form textarea { width: 100%; }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -1000,7 +1011,7 @@ footer::before, .site-footer::before {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301205</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301212</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1025,6 +1036,17 @@ footer::before, .site-footer::before {
     <div class="work-body" id="work-body"></div>
     <div class="work-tags" id="work-tags"></div>
     <div class="work-attach" id="work-attach"></div>
+
+    <section class="comments" id="work-comments">
+      <h3 class="comments-title">评论 <span class="count" id="work-comment-count"></span></h3>
+      <div class="comment-list" id="work-comment-list"></div>
+      <form id="work-comment-form" class="comment-form" autocomplete="off" novalidate>
+        <label class="field nick-field"><span>昵称</span><input type="text" name="nickname" maxlength="24" placeholder="怎么称呼你" data-nick></label>
+        <textarea name="body" rows="2" maxlength="2000" placeholder="说点什么…"></textarea>
+        <p class="hint" id="work-comment-hint"></p>
+        <div class="form-foot"><button class="btn small primary" type="submit">发送</button></div>
+      </form>
+    </section>
   </div>
 </div>
 
@@ -1100,7 +1122,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611301205',
+  build: '202611301212',
   events: false,
   tags: -1,
   user: null,
@@ -1501,6 +1523,18 @@ return api(`/storage/v1/object/${bucket}/${String(path).split('/').map(encodeURI
 method: 'DELETE',
 });
 },
+async workComments(workId) {
+return api(`/rest/v1/work_comments?select=*&work_id=eq.${encodeURIComponent(workId)}&is_hidden=eq.false&order=created_at.asc&limit=200`);
+},
+async addWorkComment(row) {
+return api('/rest/v1/work_comments', { method: 'POST', body: row, prefer: 'return=representation' });
+},
+async commentCounts() {
+const rows = await api('/rest/v1/work_comments?select=work_id&limit=5000');
+const map = {};
+rows.forEach((r) => { map[r.work_id] = (map[r.work_id] || 0) + 1; });
+return map;
+},
 async updateWork(id, row) {
 return api(`/rest/v1/works?id=eq.${encodeURIComponent(id)}`, {
 method: 'PATCH', body: row, prefer: 'return=representation',
@@ -1707,7 +1741,7 @@ metaRow(
 whoEl(w.owner, profiles),
 h('span', { class: w.shot_at ? 'shot-at' : '', title: w.shot_at ? '拍摄 / 写作时间' : fmtAbs(w.created_at) },
 w.shot_at ? fmtShot(w.shot_at) : fmtRel(w.created_at)),
-h('span', { class: 'work-stats' }, `👁 ${w.view_count || 0} · ❤ ${w.like_count || 0}`),
+h('span', { class: 'work-stats' }, `👁 ${w.view_count || 0} · ❤ ${w.like_count || 0}` + (((state.commentCounts || {})[w.id]) ? ` · 💬 ${(state.commentCounts || {})[w.id]}` : '')),
 ),
 ));
 if (state.adminKey) {
@@ -1923,6 +1957,7 @@ statsBox.append(h('button', { class: 'btn small ghost', type: 'button', onclick:
 $('#work-tags').after(statsBox);
 const attach = $('#work-attach');
 attach.replaceChildren();
+loadWorkComments(w.id);
 const batch = sortBatchFiles(filesOfBatch(state.allFiles, w.batch_id));
 batch.forEach((f) => {
 if (/^image\//.test(f.mime || '')) {
@@ -2090,6 +2125,66 @@ w.like_count = (w.like_count || 0) + 1;
 if (state.route.name === 'works' || state.route.name === 'home') refreshWorks();
 openWork(w);
 } catch (e) { toast(friendlyError(e), 'bad'); }
+}
+
+async function loadWorkComments(workId) {
+const list = $('#work-comment-list');
+const form = $('#work-comment-form');
+if (!list || !form) return;
+form.dataset.workId = String(workId);
+form.elements.body.value = '';
+hint('work-comment-hint', '');
+list.replaceChildren(h('p', { class: 'hint' }, '评论加载中…'));
+try {
+const rows = state.demo ? DEMO.comments || [] : await DB.workComments(workId);
+renderWorkComments(rows);
+} catch (e) {
+list.replaceChildren(h('p', { class: 'hint bad' }, friendlyError(e)));
+}
+}
+
+function renderWorkComments(rows) {
+const list = $('#work-comment-list');
+const cnt = $('#work-comment-count');
+if (cnt) cnt.textContent = rows.length ? '（' + rows.length + '）' : '';
+list.replaceChildren();
+if (!rows.length) {
+list.append(h('p', { class: 'hint' }, '还没有评论，来说第一句。'));
+return;
+}
+rows.forEach((c) => {
+list.append(h('div', { class: 'comment' },
+h('div', { class: 'comment-meta' },
+h('span', { class: 'comment-name' }, c.nickname || '匿名'),
+h('span', { title: fmtAbs(c.created_at) }, fmtRel(c.created_at)),
+),
+h('div', { class: 'comment-body' }, c.body || ''),
+));
+});
+}
+
+async function submitWorkComment(e) {
+e.preventDefault();
+const form = e.currentTarget;
+const workId = Number(form.dataset.workId || 0);
+if (!workId) return;
+const body = cleanText(form.elements.body.value, 2000);
+const nickname = state.user ? state.user.nickname : nickValue(form.elements.nickname);
+if (!body) return hint('work-comment-hint', '写点什么再发吧', 'bad');
+if (!nickname) return hint('work-comment-hint', '先留个昵称，或者登录', 'bad');
+if (state.demo) return hint('work-comment-hint', '演示模式不能发评论', 'bad');
+const btn = form.querySelector('button[type="submit"]');
+btn.disabled = true;
+hint('work-comment-hint', '发送中…', '');
+try {
+await DB.addWorkComment({ work_id: workId, nickname, body });
+await loadWorkComments(workId);
+hint('work-comment-hint', '已发送', 'good');
+} catch (err) {
+hint('work-comment-hint', friendlyError(err), 'bad');
+} finally {
+btn.disabled = false;
+}
 }
 
 function closeWork() {
@@ -2600,7 +2695,8 @@ const VIEW_LABEL = { home: '', community: '社区', works: '作品', files: '文
 
 async function fetchWorksData(tag, limit) {
 if (state.demo) return { works: DEMO.works.slice(0, limit), files: DEMO.files, profiles: {} };
-const [works, files, likeMap] = await Promise.all([DB.works(tag, limit), DB.allFiles(), DB.likeCounts()]);
+const [works, files, likeMap, commentMap] = await Promise.all([DB.works(tag, limit), DB.allFiles(), DB.likeCounts(), DB.commentCounts().catch(() => ({}))]);
+state.commentCounts = commentMap || {};
 const owners = [...new Set((works || []).map((w) => w.owner).filter(Boolean))];
 const profs = await DB.profiles(owners);
 const profiles = {};
@@ -3095,6 +3191,7 @@ $('#edit-form').addEventListener('submit', submitEdit);
 $('#edit-cancel').addEventListener('click', closeEdit);
 $('#edit-sheet').addEventListener('click', (e) => { if (e.target.id === 'edit-sheet') closeEdit(); });
 $('#edit-add').addEventListener('change', addEditFiles);
+$('#work-comment-form').addEventListener('submit', submitWorkComment);
 
 // 文件页
 const fdrop = $('#fdrop');
