@@ -723,7 +723,7 @@ input:focus, textarea:focus {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300906</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300908</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -800,7 +800,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611300906',
+  build: '202611300908',
   events: false,
   tags: -1,
   user: null,
@@ -1599,7 +1599,7 @@ const file = e.currentTarget.files && e.currentTarget.files[0];
 if (!file) return;
 if (!/^image\//.test(file.type || '')) { toast('请选一张图片', 'bad'); return; }
 const ready = await maybeCompress(file);
-const path = 'avatars/' + state.user.id + '-' + Date.now() + '.jpg';
+const path = state.user.id + '-' + Date.now() + '.jpg'; // 不带 bucket 前缀，uploadObject 会补上
 try {
 await uploadObject(path, ready, () => {}, 'avatars');
 const url = publicUrl2('avatars', path);
