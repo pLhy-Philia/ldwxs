@@ -796,6 +796,20 @@ footer::before, .site-footer::before {
 .collection-chip:hover { text-decoration: none; transform: translateY(-1px); background: color-mix(in srgb, var(--mist) 65%, var(--accent-soft)); }
 .collection-new { display: flex; gap: .5rem; }
 .collection-new input { flex: 1; min-width: 0; }
+
+/* 消息中心 */
+.badge {
+  display: inline-block; min-width: 17px; height: 17px; margin-left: .2rem; padding: 0 5px;
+  border-radius: 999px; background: linear-gradient(160deg, #ff5a63, var(--red));
+  color: #fff; font-size: 11px; line-height: 17px; text-align: center; vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+.notif { display: flex; gap: .7rem; align-items: flex-start; padding: .8rem .9rem; border-radius: 16px; cursor: pointer; }
+.notif.unread { background: color-mix(in srgb, var(--accent-soft) 70%, var(--card)); }
+.notif-icon { font-size: 1.05rem; line-height: 1.4; }
+.notif-main { flex: 1; min-width: 0; }
+.notif-text { font-size: .92rem; overflow-wrap: anywhere; }
+.notif-meta { font-size: .75rem; color: var(--muted); margin-top: .18rem; }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -815,6 +829,7 @@ footer::before, .site-footer::before {
       <a href="#/community" data-nav="community">社区</a>
       <a href="#/works" data-nav="works">作品</a>
       <a href="#/search" data-nav="search">搜索</a>
+      <a href="#/notifications" data-nav="notifications">消息<span class="badge" id="notif-badge" hidden></span></a>
       <a href="#/about" data-nav="about">关于</a>
     </nav>
     <button class="btn small ghost" type="button" id="login-btn" hidden onclick="window.__openAuth && window.__openAuth('login')">登录</button>
@@ -982,6 +997,15 @@ footer::before, .site-footer::before {
   </section>
 
   <!-- ========== 关于 ========== -->
+  <!-- ========== 消息 ========== -->
+  <section id="view-notifications" class="view" hidden>
+    <div class="view-head">
+      <h2>消息</h2>
+      <p class="page-lede">别人给你的作品点赞、评论，或回复你的帖子，都会出现在这里。</p>
+    </div>
+    <div id="notif-list" class="stack"></div>
+  </section>
+
   <!-- ========== 搜索 ========== -->
   <section id="view-search" class="view" hidden>
     <div class="view-head">
@@ -1050,7 +1074,7 @@ footer::before, .site-footer::before {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301225</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301232</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1161,7 +1185,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611301225',
+  build: '202611301232',
   events: false,
   tags: -1,
   user: null,
@@ -1598,6 +1622,17 @@ return api(`/rest/v1/collection_items?collection_id=eq.${collectionId}&kind=eq.$
 async itemsOfOwnerCollections(ownerId) {
 return api(`/rest/v1/collection_items?select=collection_id,kind,item_id&limit=2000`);
 },
+async notifications(limit = 50) {
+return api(`/rest/v1/notifications?select=*&order=created_at.desc&limit=${limit}`);
+},
+async markNotificationsRead(all = true) {
+const q = all ? '' : '&is_read=eq.false';
+return api(`/rest/v1/notifications?is_read=eq.false${q}`, { method: 'PATCH', prefer: 'return=minimal', body: { is_read: true } });
+},
+async unreadCount() {
+const rows = await api('/rest/v1/notifications?select=id&is_read=eq.false&limit=1000');
+return rows.length;
+},
 async workComments(workId) {
 return api(`/rest/v1/work_comments?select=*&work_id=eq.${encodeURIComponent(workId)}&is_hidden=eq.false&order=created_at.asc&limit=200`);
 },
@@ -1838,6 +1873,59 @@ target.append(emptyBox(emptyText || '还没有人发帖。来当第一个吧 �
 return;
 }
 posts.forEach((p) => target.append(postCard(p)));
+}
+
+/* ================= 消息 ================= */
+async function refreshNotifications() {
+const box = $('#notif-list');
+if (!box) return;
+if (!state.user) {
+box.replaceChildren(emptyBox('登录后可以看消息：别人给你的作品点赞、评论，或回复你的帖子。'));
+return;
+}
+box.replaceChildren(h('p', { class: 'hint' }, '加载中…'));
+try {
+const rows = await DB.notifications(50);
+box.replaceChildren();
+if (!rows.length) { box.append(emptyBox('还没有消息。')); return; }
+rows.forEach((n) => {
+const icon = n.kind === 'like' ? '❤️' : n.kind === 'comment' ? '💬' : '↩️';
+const text = n.kind === 'like' ? `${n.actor || '有人'} 赞了你的作品` : `${n.actor || '匿名'}：${n.preview || ''}`;
+const href = n.target_kind === 'work' ? null : '#/post/' + n.target_id;
+const item = h('article', { class: 'notif card' + (n.is_read ? '' : ' unread'), onclick: () => openNotif(n) },
+h('span', { class: 'notif-icon' }, icon),
+h('div', { class: 'notif-main' },
+h('div', { class: 'notif-text' }, text),
+h('div', { class: 'notif-meta' }, fmtRel(n.created_at) + (n.is_read ? '' : ' · 未读')),
+),
+);
+box.append(item);
+});
+await DB.markNotificationsRead(true).catch(() => {});
+await refreshNotifBadge();
+} catch (e) {
+box.replaceChildren(h('p', { class: 'hint bad' }, friendlyError(e)));
+}
+}
+
+async function openNotif(n) {
+try { await api(`/rest/v1/notifications?id=eq.${n.id}`, { method: 'PATCH', prefer: 'return=minimal', body: { is_read: true } }); } catch (_) {}
+if (n.target_kind === 'post') { location.hash = '#/post/' + n.target_id; return; }
+const w = (state.works || []).find((x) => x.id === n.target_id)
+|| (state.profileWorks || []).find((x) => x.id === n.target_id);
+if (w) { openWork(w); return; }
+location.hash = '#/works';
+}
+
+async function refreshNotifBadge() {
+const badge = $('#notif-badge');
+if (!badge) return;
+if (!state.user || state.demo) { badge.hidden = true; return; }
+try {
+const n = await DB.unreadCount();
+badge.textContent = n > 99 ? '99+' : String(n);
+badge.hidden = n === 0;
+} catch (_) { badge.hidden = true; }
 }
 
 /* ================= 搜索 ================= */
@@ -2879,6 +2967,7 @@ const btn = $('#login-btn');
 const chip = $('#user-chip');
 if (!btn || !chip) return;
 DIAG.user = state.user ? (state.user.nickname || 'yes') : null;
+refreshNotifBadge();
 document.body.classList.toggle('is-user', !!state.user);
 if (state.user) {
 $$('[data-nick]').forEach((input) => { input.value = state.user.nickname || ''; });
@@ -2914,12 +3003,12 @@ if (!parts.length) return { name: 'home' };
 if (parts[0] === 'post' && parts[1]) return { name: 'post', id: parts[1] };
 if (parts[0] === 'u' && parts[1]) return { name: 'profile', nick: parts[1] };
 if (parts[0] === 'me') return { name: 'profile', nick: 'me' };
-if (['community', 'works', 'files', 'search', 'about'].includes(parts[0])) return { name: parts[0] };
+if (['community', 'works', 'files', 'search', 'notifications', 'about'].includes(parts[0])) return { name: parts[0] };
 if (parts[0] === 'c' && parts[1]) return { name: 'collection', id: parts[1] };
 return { name: 'home' };
 }
 
-const VIEW_LABEL = { home: '', community: '社区', works: '作品', files: '文件', search: '搜索', collection: '合集', profile: '个人主页', about: '关于' };
+const VIEW_LABEL = { home: '', community: '社区', works: '作品', files: '文件', search: '搜索', collection: '合集', notifications: '消息', profile: '个人主页', about: '关于' };
 
 async function fetchWorksData(tag, limit) {
 if (state.demo) return { works: DEMO.works.slice(0, limit), files: DEMO.files, profiles: {} };
@@ -3106,6 +3195,7 @@ if (r.name === 'community') return refreshCommunity(seq);
 if (r.name === 'works') return refreshWorks(seq);
 if (r.name === 'files') return refreshFilesView();
 if (r.name === 'search') return refreshSearch();
+if (r.name === 'notifications') return refreshNotifications();
 if (r.name === 'collection') return refreshCollection(r.id);
 if (r.name === 'profile') return refreshProfile(seq);
 if (r.name === 'post') return refreshPost(r.id, seq);
@@ -3192,7 +3282,7 @@ setBusy(btn, true, '发布中…');
 hint('post-hint', '');
 posting = true;
 try {
-await DB.addPost({ nickname, title, body });
+await DB.addPost({ nickname, title, body, ...(state.user ? { owner: state.user.id } : {}) });
 store('nick', nickname);
 store('cooldown_post', String(Date.now()));
 form.elements.body.value = '';
