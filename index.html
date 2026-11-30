@@ -810,6 +810,24 @@ footer::before, .site-footer::before {
 .notif-main { flex: 1; min-width: 0; }
 .notif-text { font-size: .92rem; overflow-wrap: anywhere; }
 .notif-meta { font-size: .75rem; color: var(--muted); margin-top: .18rem; }
+
+/* 帖子作者头像 */
+.post-author {
+  display: inline-flex; align-items: center; gap: .4rem;
+  color: inherit; border-radius: 999px; padding: 1px 6px 1px 1px;
+  transition: background .15s ease;
+}
+a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
+.post-avatar {
+  width: 22px; height: 22px; border-radius: 50%; object-fit: cover;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+.post-avatar.letter { font-size: 11px; color: var(--text); font-weight: 600; }
+.post-author-name { font-weight: 600; color: var(--text); }
+.post-author.clickable { cursor: pointer; }
+.post-author.clickable:hover { background: var(--accent-soft); }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -1074,7 +1092,7 @@ footer::before, .site-footer::before {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301232</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301238</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1185,7 +1203,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611301232',
+  build: '202611301238',
   events: false,
   tags: -1,
   user: null,
@@ -1778,6 +1796,26 @@ if (Array.isArray(arr) && arr[0] && typeof arr[0].count === 'number') return arr
 return 0;
 }
 
+function postAuthorEl(p, asLink) {
+const prof = p.owner && state.profiles ? state.profiles[p.owner] : null;
+const nick = (prof && prof.nickname) || p.nickname || '匿名';
+const avatarSrc = prof && prof.avatar_url ? prof.avatar_url : '';
+const avatarEl = h(avatarSrc ? 'img' : 'span', {
+class: 'post-avatar' + (avatarSrc ? '' : ' letter'),
+src: avatarSrc || undefined,
+alt: '',
+}, avatarSrc ? null : (nick || '匿').slice(0, 1));
+const canLink = !!(p.owner && nick);
+if (asLink && canLink) {
+return h('a', { class: 'post-author', href: '#/u/' + encodeURIComponent(nick) },
+avatarEl, h('span', { class: 'post-author-name' }, nick));
+}
+return h('span', {
+class: 'post-author' + (canLink ? ' clickable' : ''),
+onclick: canLink ? (e) => { e.preventDefault(); e.stopPropagation(); location.hash = '#/u/' + encodeURIComponent(nick); } : undefined,
+}, avatarEl, h('span', { class: 'post-author-name' }, nick));
+}
+
 function postCard(p) {
 const body = String(p.body || '');
 const hasTitle = !!(p.title && p.title.trim());
@@ -1785,11 +1823,12 @@ const title = hasTitle ? p.title : body.split('\n')[0].slice(0, 40);
 // 有标题时摘要取正文开头；没标题时跳过已作为标题的第一行
 const rest = hasTitle ? body : body.split('\n').slice(1).join(' ');
 const excerpt = rest.replace(/\s+/g, ' ').trim().slice(0, 90);
+const authorEl = postAuthorEl(p, false);
 return h('a', { class: 'card post', href: '#/post/' + p.id },
 h('h3', {}, title || '（无标题）'),
 excerpt ? h('p', { class: 'excerpt' }, excerpt) : null,
 metaRow(
-h('span', {}, p.nickname || '匿名'),
+authorEl,
 h('span', { title: fmtAbs(p.created_at) }, fmtRel(p.created_at)),
 h('span', {}, `${replyCount(p)} 条回复`),
 ),
@@ -2642,7 +2681,7 @@ return;
 $('#reply-form').hidden = false;
 box.append(
 h('h1', {}, p.title && p.title.trim() ? p.title : '（无标题）'),
-metaRow(h('span', {}, p.nickname || '匿名'), h('span', { title: fmtAbs(p.created_at) }, fmtRel(p.created_at))),
+metaRow(postAuthorEl(p, true), h('span', { title: fmtAbs(p.created_at) }, fmtRel(p.created_at))),
 h('div', { class: 'content' }, p.body || ''),
 );
 if (state.adminKey) {
@@ -3044,6 +3083,13 @@ async function refreshCommunity(seq = state.seq) {
 const posts = await loadPosts(state.postLimit);
 if (seq !== state.seq) return;
 state.posts = posts;
+const owners = [...new Set(posts.map((p) => p.owner).filter(Boolean))];
+if (owners.length) {
+try {
+const profs = await DB.profiles(owners);
+state.profiles = { ...(state.profiles || {}), ...profs };
+} catch (_) { /* 头像拿不到就显示首字 */ }
+}
 const list = $('#post-list');
 renderPosts(list, posts);
 const more = moreButton(list, 'post-more', () => {
