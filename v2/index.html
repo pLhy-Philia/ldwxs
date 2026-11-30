@@ -1000,7 +1000,7 @@ footer::before, .site-footer::before {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301059</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301205</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1059,7 +1059,7 @@ footer::before, .site-footer::before {
       <input type="text" name="account" maxlength="64" placeholder="你的昵称，或注册时的邮箱" required>
     </label>
     <label class="field" id="auth-email-row" hidden>
-      <span>邮箱（选填）</span>
+      <span>邮箱（必填，一个邮箱只能注册一个账号）</span>
       <input type="text" name="email" maxlength="128" placeholder="留给想找到你的人，可不填" novalidate>
     </label>
     <label class="field">
@@ -1100,7 +1100,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611301059',
+  build: '202611301205',
   events: false,
   tags: -1,
   user: null,
@@ -1561,10 +1561,39 @@ return new File([blob], file.name, { type: file.type });
 return file;
 }
 
+async function makeThumb(file) {
+if (!/^image\//.test(file.type || '')) return null;
+try {
+const bitmap = await createImageBitmap(file);
+const maxSide = 720;
+const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+const canvas = document.createElement('canvas');
+canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+const ctx = canvas.getContext('2d');
+ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.78));
+return blob ? new File([blob], 'thumb.jpg', { type: 'image/jpeg' }) : null;
+} catch (_) { return null; }
+}
+
+async function uploadThumb(path, file) {
+const base = String(file.type || '').startsWith('image/') ? file : null;
+if (!base) return null;
+const thumb = await makeThumb(file);
+if (!thumb) return null;
+const tp = path.replace(/(\.[a-z0-9]+)?$/i, '') + '-t.jpg';
+try {
+await uploadObject(tp, thumb, () => {});
+return tp;
+} catch (_) { return null; }
+}
+
 async function uploadOne(file, nickname, description, batchId, onProgress) {
 const ready = await maybeCompress(file);
 const path = `${uuid()}.${extOf(file.name)}`;
 await uploadObject(path, ready, onProgress);
+const thumbPath = await uploadThumb(path, ready);
 const row = {
 nickname,
 description: cleanText(description, 300),
@@ -1572,6 +1601,7 @@ name: cleanText(file.name, 200) || '未命名文件',
 path,
 size: ready.size,
 mime: ready.type || 'application/octet-stream',
+...(thumbPath ? { thumb_path: thumbPath } : {}),
 };
 if (batchId) row.batch_id = batchId;
 try {
@@ -1631,6 +1661,7 @@ return profile && profile.avatar_url ? profile.avatar_url : '';
 }
 
 function filesOfBatch(files, batchId) {
+if (!batchId) return []; // 没有批次的作品（纯文字）不该显示任何文件，否则会把零散文件误当成附件
 return (files || []).filter((f) => f.batch_id === batchId);
 }
 
@@ -1661,7 +1692,7 @@ const batch = sortBatchFiles(filesOfBatch(files, w.batch_id));
 const cover = batch.find((f) => /^image\//.test(f.mime || '')) || batch[0];
 const card = h('article', { class: 'card work', onclick: () => openWork(w) });
 if (cover) {
-const src = state.demo && cover.url ? cover.url : publicUrl(cover.path);
+const src = state.demo && cover.url ? cover.url : publicUrl(cover.thumb_path || cover.path);
 card.append(h('div', { class: 'work-cover' },
 h('img', { src, alt: w.title || '作品', loading: 'lazy', decoding: 'async' }),
 ));
@@ -1732,11 +1763,14 @@ try {
 const ready = await maybeCompress(raw);
 const obj = uuid() + (ready.name && ready.name.includes('.') ? '.' + ready.name.split('.').pop() : '');
 await uploadObject(obj, ready, () => {}, 'uploads');
+const thumb = await uploadThumb(obj, ready);
 await DB.addFile({
 nickname: state.user.nickname || '匿名',
+owner: state.user.id,
 description: '',
 name: raw.name,
 path: obj,
+...(thumb ? { thumb_path: thumb } : {}),
 size: ready.size,
 mime: ready.type || 'application/octet-stream',
 batch_id: null,
@@ -1764,6 +1798,17 @@ const files = (state.demo ? DEMO.files : await DB.allFiles()).filter((f) => !f.b
 renderFileList(list, files);
 }
 
+async function removeLooseFile(f) {
+if (!confirm('删掉「' + (f.name || '这个文件') + '」？')) return;
+try {
+await DB.deleteFile(f.id);
+} catch (err) { toast(friendlyError(err), 'bad'); return; }
+DB.deleteObject('uploads', f.path).catch(() => {});
+if (f.thumb_path) DB.deleteObject('uploads', f.thumb_path).catch(() => {});
+toast('已删除', 'good');
+await refreshFilesView();
+}
+
 function renderFileList(list, files) {
 const sig = 'f|' + (files || []).map((f) => f.id).join(',');
 if (list.__sig === sig) return;
@@ -1773,7 +1818,7 @@ if (!files || !files.length) { list.append(emptyBox('还没有文件。传一个
 files.forEach((f) => {
 const isImg = /^image\//.test(f.mime || '');
 const thumb = isImg
-? h('div', { class: 'thumb' }, h('img', { src: publicUrl(f.path), alt: '', loading: 'lazy' }))
+? h('div', { class: 'thumb' }, h('img', { src: publicUrl(f.thumb_path || f.path), alt: '', loading: 'lazy' }))
 : h('div', { class: 'thumb' }, h('span', { class: 'ext' }, (f.name || '').split('.').pop()?.slice(0, 6).toUpperCase() || 'FILE'));
 list.append(h('article', { class: 'file card' },
 thumb,
@@ -1782,6 +1827,9 @@ h('span', { class: 'name' }, f.name || '文件'),
 h('span', { class: 'sub' }, `${fmtSize(f.size)} · ${f.nickname || '匿名'}`),
 h('div', { class: 'file-actions' },
 h('button', { class: 'btn small', type: 'button', onclick: () => downloadFile(f) }, '下载'),
+state.user && f.owner === state.user.id
+? h('button', { class: 'btn small danger', type: 'button', onclick: () => removeLooseFile(f) }, '删除')
+: null,
 ),
 ),
 ));
@@ -1966,10 +2014,12 @@ const obj = uuid() + '.' + ext;
 try {
 await uploadObject(obj, ready, () => {}, 'uploads');
 } catch (err) { $('#edit-hint').textContent = friendlyError(err); return; }
+const thumb = await uploadThumb(obj, ready);
 const row = {
 id: 'tmp-' + Date.now() + '-' + i,
 name: `${start + i + 1}.${ext}`,
 path: obj,
+...(thumb ? { thumb_path: thumb } : {}),
 size: ready.size,
 mime: ready.type || 'image/jpeg',
 };
@@ -2003,6 +2053,7 @@ nickname: state.user.nickname || '匿名',
 description: title,
 name: wantName,
 path: f.path,
+...(f.thumb_path ? { thumb_path: f.thumb_path } : {}),
 size: f.size || 0,
 mime: f.mime || 'image/jpeg',
 batch_id: editingBatch,
