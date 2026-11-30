@@ -663,6 +663,10 @@ input:focus, textarea:focus {
         <span>正文</span>
         <textarea name="body" rows="5" maxlength="20000" placeholder="从这里开始写……"></textarea>
       </label>
+      <label class="field">
+        <span>拍摄 / 写作时间（可选）</span>
+        <input type="date" name="shot_at">
+      </label>
       <div class="field">
         <span>给它贴几个标签</span>
         <div class="chips" id="tag-picker"></div>
@@ -723,7 +727,7 @@ input:focus, textarea:focus {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300908</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300924</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -749,6 +753,21 @@ input:focus, textarea:focus {
     <div class="work-tags" id="work-tags"></div>
     <div class="work-attach" id="work-attach"></div>
   </div>
+</div>
+
+<div id="edit-sheet" class="sheet" hidden>
+  <form id="edit-form" class="sheet-box card" novalidate>
+    <h2>编辑作品</h2>
+    <label class="field"><span>标题</span><input type="text" name="title" maxlength="120"></label>
+    <label class="field"><span>正文</span><textarea name="body" rows="4" maxlength="20000"></textarea></label>
+    <label class="field"><span>标签（空格或逗号分隔，最多 6 个）</span><input type="text" name="tags" maxlength="200"></label>
+    <label class="field"><span>拍摄 / 写作时间</span><input type="date" name="shot_at"></label>
+    <p class="hint" id="edit-hint"></p>
+    <div class="form-foot">
+      <button class="btn ghost" type="button" id="edit-cancel">取消</button>
+      <button class="btn primary" type="submit">保存</button>
+    </div>
+  </form>
 </div>
 
 <div id="auth-sheet" class="sheet" hidden>
@@ -800,7 +819,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611300908',
+  build: '202611300924',
   events: false,
   tags: -1,
   user: null,
@@ -1110,7 +1129,7 @@ return null;
 const DB = {
 async posts(limit) {
 return api(`/rest/v1/posts?select=id,nickname,title,body,created_at,is_hidden,replies(count)` +
-`&is_hidden=eq.false&order=created_at.desc&limit=${limit}`);
+`&is_hidden=eq.false&order=sort_at.desc,id.desc&limit=${limit}`);
 },
 async post(id) {
 const rows = await api(`/rest/v1/posts?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
@@ -1142,7 +1161,7 @@ return api(q);
 },
 async worksByOwner(ownerId, limit) {
 return api(`/rest/v1/works?select=*&is_hidden=eq.false&owner=eq.${encodeURIComponent(ownerId)}` +
-`&order=created_at.desc&limit=${limit}`);
+`&order=sort_at.desc,id.desc&limit=${limit}`);
 },
 async likeCounts() {
 const rows = await api('/rest/v1/likes?select=work_id&limit=5000');
@@ -1180,6 +1199,11 @@ return api('/rest/v1/works', { method: 'POST', body: row, prefer: 'return=repres
 },
 async updateProfile(id, row) {
 return api(`/rest/v1/profiles?id=eq.${encodeURIComponent(id)}`, {
+method: 'PATCH', body: row, prefer: 'return=representation',
+});
+},
+async updateWork(id, row) {
+return api(`/rest/v1/works?id=eq.${encodeURIComponent(id)}`, {
 method: 'PATCH', body: row, prefer: 'return=representation',
 });
 },
@@ -1456,6 +1480,9 @@ h('button', { class: 'btn small' + (liked ? ' primary' : ''), type: 'button', on
 (liked ? '❤ ' : '♡ ') + (w.like_count || 0)),
 h('span', { class: 'view-note' }, `👁 ${w.view_count || 0} 次观看`),
 );
+if (state.user && w.owner === state.user.id) {
+statsBox.append(h('button', { class: 'btn small ghost', type: 'button', onclick: () => openEdit(w) }, '编辑'));
+}
 $('#work-tags').after(statsBox);
 const attach = $('#work-attach');
 attach.replaceChildren();
@@ -1475,6 +1502,46 @@ h('button', { class: 'btn small', type: 'button', onclick: () => downloadFile(f)
 });
 view.hidden = false;
 document.body.style.overflow = 'hidden';
+}
+
+let editingId = null;
+
+function openEdit(w) {
+if (!state.user || w.owner !== state.user.id) { toast('只能编辑自己的作品', 'bad'); return; }
+editingId = w.id;
+const f = $('#edit-form');
+f.elements.title.value = w.title || '';
+f.elements.body.value = w.body || '';
+f.elements.tags.value = (w.tags || []).join(' ');
+f.elements.shot_at.value = w.shot_at || '';
+$('#edit-hint').textContent = '';
+$('#edit-sheet').hidden = false;
+document.body.style.overflow = 'hidden';
+}
+
+function closeEdit() {
+$('#edit-sheet').hidden = true;
+document.body.style.overflow = '';
+}
+
+async function submitEdit(e) {
+e.preventDefault();
+if (!editingId) return;
+const f = e.currentTarget;
+const title = cleanText(f.elements.title.value, 120);
+const body = cleanText(f.elements.body.value, 20000);
+const tags = [...new Set(String(f.elements.tags.value || '').split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean))].slice(0, 6);
+const shotAt = String(f.elements.shot_at.value || '').trim();
+try {
+await DB.updateWork(editingId, { title, body, tags, shot_at: shotAt || null });
+closeEdit();
+closeWork();
+await refreshWorks();
+if (state.route.name === 'profile') await refreshProfile();
+toast('已保存', 'good');
+} catch (err) {
+$('#edit-hint').textContent = friendlyError(err);
+}
 }
 
 async function toggleLike(w) {
@@ -2370,15 +2437,18 @@ pendingFiles = pendingFiles.filter((f) => f !== file);
 done++;
 setProgress((i + 1) / queue.length);
 }
+const shotAt = String((form.elements.shot_at && form.elements.shot_at.value) || '').trim();
 await DB.addWork({
 owner: state.user.id,
 batch_id: batchId,
 title,
 body,
 tags,
+...(shotAt ? { shot_at: shotAt } : {}),
 });
 form.elements.title.value = '';
 form.elements.body.value = '';
+if (form.elements.shot_at) form.elements.shot_at.value = '';
 $('#tag-custom').value = '';
 state.workTags = [];
 renderTagPicker();
@@ -2491,6 +2561,9 @@ $('#auth-switch').addEventListener('click', () => {
 openAuth(state.authMode === 'login' ? 'register' : 'login');
 });
 $('#auth-sheet').addEventListener('click', (e) => { if (e.target.id === 'auth-sheet') closeAuth(); });
+$('#edit-form').addEventListener('submit', submitEdit);
+$('#edit-cancel').addEventListener('click', closeEdit);
+$('#edit-sheet').addEventListener('click', (e) => { if (e.target.id === 'edit-sheet') closeEdit(); });
 
 $$('[data-refresh]').forEach((btn) => {
 btn.addEventListener('click', async () => {
