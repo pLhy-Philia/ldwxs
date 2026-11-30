@@ -720,7 +720,7 @@ input:focus, textarea:focus {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300840</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300845</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -749,7 +749,7 @@ input:focus, textarea:focus {
 </div>
 
 <div id="auth-sheet" class="sheet" hidden>
-  <form id="auth-form" class="sheet-box card" autocomplete="off">
+  <form id="auth-form" class="sheet-box card" autocomplete="off" novalidate>
     <h2 id="auth-title">登录</h2>
     <label class="field">
       <span>账号（昵称或邮箱）</span>
@@ -757,15 +757,15 @@ input:focus, textarea:focus {
     </label>
     <label class="field" id="auth-email-row" hidden>
       <span>邮箱（选填）</span>
-      <input type="text" name="email" maxlength="128" placeholder="留给想找到你的人，可不填">
+      <input type="text" name="email" maxlength="128" placeholder="留给想找到你的人，可不填" novalidate>
     </label>
     <label class="field">
       <span>密码</span>
-      <input type="password" name="password" minlength="8" maxlength="72" placeholder="至少 8 位" required>
+      <input type="password" name="password" maxlength="72" placeholder="至少 8 位" required>
     </label>
     <label class="field" id="auth-password2-row" hidden>
       <span>确认密码</span>
-      <input type="password" name="password2" minlength="8" maxlength="72" placeholder="再输一遍" required>
+      <input type="password" name="password2" maxlength="72" placeholder="再输一遍">
     </label>
     <p class="hint" id="auth-hint"></p>
     <div class="form-foot">
@@ -797,7 +797,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611300840',
+  build: '202611300845',
   events: false,
   tags: -1,
   user: null,
@@ -2530,6 +2530,7 @@ state.tags = DEMO.tags.map((name) => ({ name }));
 } else {
 try { state.tags = await DB.tags(); } catch (_) { state.tags = []; }
 }
+DIAG.tags = (state.tags || []).length;
 renderTagbar();
 renderTagPicker();
 handleRoute();
