@@ -516,6 +516,9 @@ input:focus, textarea:focus {
 .tab.on { background: var(--accent); border-color: var(--accent); color: var(--card); }
 .check { display: flex; align-items: center; gap: .45rem; font-size: .88rem; color: var(--text); }
 .check input { width: 18px; height: 18px; accent-color: var(--dot); }
+
+/* 登录后用账号昵称，不再显示昵称输入框 */
+.is-user .nick-field { display: none; }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -585,7 +588,7 @@ input:focus, textarea:focus {
 
     <form id="post-form" class="card form" autocomplete="off">
       <div class="row">
-        <label class="field">
+        <label class="field nick-field">
           <span>昵称</span>
           <input type="text" name="nickname" maxlength="24" placeholder="怎么称呼你" data-nick>
         </label>
@@ -623,7 +626,7 @@ input:focus, textarea:focus {
 
     <form id="reply-form" class="card form" autocomplete="off">
       <div class="row">
-        <label class="field">
+        <label class="field nick-field">
           <span>昵称</span>
           <input type="text" name="nickname" maxlength="24" placeholder="怎么称呼你" data-nick>
         </label>
@@ -720,7 +723,7 @@ input:focus, textarea:focus {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300845</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300906</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -797,7 +800,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611300845',
+  build: '202611300906',
   events: false,
   tags: -1,
   user: null,
@@ -1958,6 +1961,11 @@ function renderUser() {
 const btn = $('#login-btn');
 const chip = $('#user-chip');
 if (!btn || !chip) return;
+DIAG.user = state.user ? (state.user.nickname || 'yes') : null;
+document.body.classList.toggle('is-user', !!state.user);
+if (state.user) {
+$$('[data-nick]').forEach((input) => { input.value = state.user.nickname || ''; });
+}
 if (state.user) {
 btn.hidden = true;
 chip.hidden = false;
@@ -2250,7 +2258,7 @@ const form = e.currentTarget;
 const btn = $('#post-submit');
 const body = cleanText(form.elements.body.value, 8000);
 const title = cleanText(form.elements.title.value, 120);
-const nickname = nickValue(form.elements.nickname);
+const nickname = state.user ? state.user.nickname : nickValue(form.elements.nickname);
 
 if (form.elements.website && form.elements.website.value) return; // 机器人
 if (!body) { hint('post-hint', '内容不能为空', 'bad'); return; }
@@ -2281,7 +2289,7 @@ e.preventDefault();
 const form = e.currentTarget;
 const btn = $('#reply-submit');
 const body = cleanText(form.elements.body.value, 4000);
-const nickname = nickValue(form.elements.nickname);
+const nickname = state.user ? state.user.nickname : nickValue(form.elements.nickname);
 const postId = Number(state.route.id);
 
 if (form.elements.website && form.elements.website.value) return;
