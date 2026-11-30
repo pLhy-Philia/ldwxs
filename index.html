@@ -536,7 +536,7 @@ input:focus, textarea:focus {
       <a href="#/works" data-nav="works">作品</a>
       <a href="#/about" data-nav="about">关于</a>
     </nav>
-    <button class="btn small ghost" type="button" id="login-btn" hidden>登录</button>
+    <button class="btn small ghost" type="button" id="login-btn" hidden onclick="window.__openAuth && window.__openAuth('login')">登录</button>
     <a class="user-chip" id="user-chip" href="#/me" hidden>
       <img id="user-chip-avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" width="26" height="26">
       <span id="user-chip-name"></span>
@@ -720,7 +720,7 @@ input:focus, textarea:focus {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611291719</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300840</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -795,6 +795,16 @@ input:focus, textarea:focus {
 /* ================= 配置 ================= */
 const MAX_FILES = 200;
 
+// 自检信息（?debug=1 时显示在屏幕底部）
+const DIAG = (window.__diag = {
+  build: '202611300840',
+  events: false,
+  tags: -1,
+  user: null,
+  error: null,
+  step: 'boot',
+});
+
 // 脚本一旦报错就把原因显示在顶部，别让用户看到"点了没反应"
 window.addEventListener('error', (e) => {
   try {
@@ -802,6 +812,7 @@ window.addEventListener('error', (e) => {
     if (b) {
       b.hidden = false;
       b.textContent = '页面脚本出错：' + ((e && e.message) || '未知错误') + '（请把这句话发给助手）';
+      DIAG.error = (e && e.message) || '未知错误';
     }
   } catch (_) { /* 忽略 */ }
 });
@@ -928,6 +939,31 @@ if (!el) return;
 el.textContent = msg || '';
 el.className = 'hint' + (kind ? ' ' + kind : '');
 }
+
+/* ================= 自检面板（?debug=1） ================= */
+function showDiagPanel() {
+  if (!/[?&]debug=1/.test(location.search)) return;
+  let el = document.getElementById('diag-panel');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'diag-panel';
+    el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9999;background:#000;color:#0f0;font:11px/1.45 monospace;padding:8px 10px;border-radius:8px;max-width:92vw;white-space:pre-wrap;opacity:.93;pointer-events:none';
+    document.body.append(el);
+  }
+  const btn = document.getElementById('login-btn');
+  const sheet = document.getElementById('auth-sheet');
+  el.textContent = [
+    'build: ' + DIAG.build,
+    'events: ' + DIAG.events,
+    'tags: ' + DIAG.tags,
+    'user: ' + (DIAG.user || '-'),
+    'loginBtn: ' + (btn ? (btn.hidden ? 'hidden' : 'visible') : 'missing'),
+    'sheet: ' + (sheet ? (sheet.hidden ? 'hidden' : 'open') : 'missing'),
+    'url: ' + location.pathname + location.hash,
+    'error: ' + (DIAG.error || '-'),
+  ].join('\n');
+}
+setInterval(showDiagPanel, 700);
 
 /* ================= 状态 ================= */
 const state = {
@@ -1843,6 +1879,8 @@ p_password: password,
 if (err && err.error) throw new Error(err.error);
 }
 
+window.__openAuth = (mode) => openAuth(mode || 'login');
+
 function openAuth(mode) {
 state.authMode = mode;
 const sheet = $('#auth-sheet');
@@ -2432,6 +2470,7 @@ document.head.append(meta);
 }
 
 function bindEvents() {
+DIAG.events = true;
 window.addEventListener('hashchange', () => handleRoute());
 $('#post-form').addEventListener('submit', submitPost);
 $('#reply-form').addEventListener('submit', submitReply);
