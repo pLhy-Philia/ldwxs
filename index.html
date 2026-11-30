@@ -727,7 +727,7 @@ input:focus, textarea:focus {
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300939</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611300949</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -819,7 +819,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611300939',
+  build: '202611300949',
   events: false,
   tags: -1,
   user: null,
@@ -1219,8 +1219,9 @@ return new Promise((resolve, reject) => {
 const xhr = new XMLHttpRequest();
 xhr.open('POST', `${baseUrl()}/storage/v1/object/${bucket}/${path.split('/').map(encodeURIComponent).join('/')}`);
 xhr.timeout = 300000;
-xhr.setRequestHeader('apikey', String(CONFIG.supabaseAnonKey).trim());
-xhr.setRequestHeader('Authorization', 'Bearer ' + String(CONFIG.supabaseAnonKey).trim());
+const auth = authHeaders(); // 登录后用登录令牌，否则存储桶会拒绝写入
+xhr.setRequestHeader('apikey', auth.apikey);
+xhr.setRequestHeader('Authorization', auth.Authorization);
 xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 xhr.setRequestHeader('cache-control', 'max-age=31536000');
 xhr.setRequestHeader('x-upsert', 'false');
