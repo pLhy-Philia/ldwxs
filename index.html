@@ -1134,7 +1134,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051520</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051556</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1249,7 +1249,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612051520',
+  build: '202612051556',
   events: false,
   tags: -1,
   user: null,
@@ -1800,7 +1800,7 @@ return DB.rpc(fn, { ...args, p_key: state.adminKey });
 
 /* ================= 上传 ================= */
 function uploadObject(path, file, onProgress, bucket = CONFIG.bucket) {
-return new Promise((resolve, reject) => {
+const put = () => new Promise((resolve, reject) => {
 const xhr = new XMLHttpRequest();
 xhr.open('POST', `${baseUrl()}/storage/v1/object/${bucket}/${path.split('/').map(encodeURIComponent).join('/')}`);
 xhr.timeout = 300000;
@@ -1817,11 +1817,24 @@ if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
 }
 xhr.onload = () => {
 if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText);
-else reject(new Error(`上传失败（${xhr.status}）：${String(xhr.responseText).slice(0, 200)}`));
+else {
+const err = new Error(`上传失败（${xhr.status}）：${String(xhr.responseText).slice(0, 200)}`);
+err.status = xhr.status;
+reject(err);
+}
 };
 xhr.onerror = () => reject(new Error('网络中断，上传没成功'));
 xhr.ontimeout = () => reject(new Error('上传超时'));
 xhr.send(file);
+});
+
+return put().catch(async (err) => {
+// 登录态过期：刷新令牌后重试一次，别让用户莫名其妙传不上去
+if (err && (err.status === 401 || err.status === 403) && state.user && state.user.refresh) {
+const ok = await refreshSession(true);
+if (ok) return put();
+}
+throw err;
 });
 }
 
