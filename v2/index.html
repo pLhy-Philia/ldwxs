@@ -3271,6 +3271,7 @@ toast('发布成功，去作品页看看它吧', 'good');
 hint('upload-hint', done
 ? `附件传了 ${done} 个，但发布失败：${friendlyError(err)}`
 : friendlyError(err), 'bad');
+toast(done ? `附件传了 ${done} 个，发布失败` : '发布失败：' + friendlyError(err), 'bad');
 } finally {
 uploading = false;
 setBusy(btn, false);
