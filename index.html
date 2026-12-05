@@ -865,6 +865,12 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 .me-links { display: grid; gap: .5rem; }
 .ban-toggle input:checked { accent-color: var(--bad); }
 .admin-user-head { flex-wrap: wrap; }
+
+/* 个人主页：帖子 / 评论 */
+.comment-on-work { padding: .7rem .85rem; }
+.comment-on-work .content { margin: .25rem 0 .4rem; font-size: .92rem; }
+.admin-user-link { text-decoration: none; color: var(--text); }
+.admin-user-link:hover { text-decoration: underline; }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -1050,6 +1056,8 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
     <div id="profile-me-extra" hidden></div>
     <div id="profile-collections" class="collections-block" hidden></div>
     <div id="profile-works" class="stack"></div>
+    <div id="profile-posts" class="stack"></div>
+    <div id="profile-comments" class="stack"></div>
   </section>
 
   <!-- ========== 关于 ========== -->
@@ -1126,7 +1134,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051509</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051516</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1241,7 +1249,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612051509',
+  build: '202612051516',
   events: false,
   tags: -1,
   user: null,
@@ -1645,6 +1653,12 @@ method: 'DELETE',
 async searchWorks(q, limit = 30) {
 const p = encodeURIComponent(`*${q}*`);
 return api(`/rest/v1/works?select=*&is_hidden=eq.false&or=(title.ilike.${p},body.ilike.${p})&order=sort_at.desc&limit=${limit}`);
+},
+async postsByOwner(ownerId, limit = 50) {
+return api(`/rest/v1/posts?select=*&owner=eq.${encodeURIComponent(ownerId)}&is_hidden=eq.false&order=created_at.desc&limit=${limit}`);
+},
+async commentsByNickname(nick, limit = 100) {
+return api(`/rest/v1/work_comments?select=*&nickname=eq.${encodeURIComponent(nick)}&is_hidden=eq.false&order=created_at.desc&limit=${limit}`);
 },
 async searchPosts(q, limit = 30) {
 const p = encodeURIComponent(`*${q}*`);
@@ -2216,7 +2230,8 @@ box.replaceChildren();
 users.forEach((u) => {
 box.append(h('div', { class: 'card admin-user' },
 h('div', { class: 'admin-user-head' },
-h('strong', {}, u.nickname || '（无昵称）'),
+h('a', { class: 'admin-user-link', href: '#/u/' + encodeURIComponent(u.nickname || '') },
+h('strong', {}, u.nickname || '（无昵称）')),
 h('span', { class: 'hint' }, u.email || '无邮箱'),
 h('label', { class: 'fa-toggle ban-toggle' },
 h('input', {
@@ -3803,6 +3818,7 @@ return;
 }
 renderProfileExtra(prof, isMe);
 renderProfileCollections(prof.id);
+renderProfileActivity(prof);
 
 head.append(h('div', { class: 'profile-card card' },
 h('div', { class: 'profile-row' },
@@ -3847,6 +3863,49 @@ h('button', { class: 'tab' + (state.profileTab === 'likes' ? ' on' : ''), type: 
 ));
 
 renderProfileList();
+}
+
+async function renderProfileActivity(prof) {
+const postsBox = $('#profile-posts');
+const commentsBox = $('#profile-comments');
+if (!postsBox || !commentsBox) return;
+postsBox.replaceChildren();
+commentsBox.replaceChildren();
+
+const posts = state.profilePosts || [];
+if (posts.length) {
+postsBox.append(h('h3', { class: 'search-h' }, `帖子 · ${posts.length}`));
+const stack = h('div', { class: 'stack' });
+posts.forEach((p) => stack.append(postCard(p)));
+postsBox.append(stack);
+}
+
+const comments = state.profileComments || [];
+if (comments.length) {
+commentsBox.append(h('h3', { class: 'search-h' }, `评论 · ${comments.length}`));
+const ids = [...new Set(comments.map((c) => c.work_id))].filter(Boolean);
+let workMap = {};
+if (ids.length) {
+try {
+const rows = await api(`/rest/v1/works?select=id,title,batch_id,owner,body,tags&id=in.(${ids.join(',')})&is_hidden=eq.false`);
+rows.forEach((w) => { workMap[w.id] = w; });
+} catch (_) { workMap = {}; }
+}
+const stack = h('div', { class: 'stack' });
+comments.forEach((c) => {
+const w = workMap[c.work_id];
+stack.append(h('div', { class: 'card comment-on-work' },
+h('div', { class: 'meta' },
+h('span', {}, '评论了'),
+h('span', { class: 'comment-name' }, w ? '《' + (w.title || '无标题') + '》' : '（作品已隐藏）'),
+h('span', { title: fmtAbs(c.created_at) }, fmtRel(c.created_at)),
+),
+h('div', { class: 'content' }, c.body || ''),
+w ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => openWork(w) }, '打开作品') : null,
+));
+});
+commentsBox.append(stack);
+}
 }
 
 async function setProfileTab(tab) {
