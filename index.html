@@ -1126,7 +1126,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051500</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051505</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1197,7 +1197,11 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
     </label>
     <label class="field" id="auth-email-row" hidden>
       <span>邮箱（必填，一个邮箱只能注册一个账号）</span>
-      <input type="text" name="email" maxlength="128" placeholder="留给想找到你的人，可不填" novalidate>
+      <input type="text" name="email" maxlength="128" placeholder="example@qq.com" novalidate>
+    </label>
+    <label class="field" id="auth-invite-row" hidden>
+      <span>邀请码</span>
+      <input type="text" name="invite" maxlength="40" placeholder="找社团管理员要">
     </label>
     <label class="field">
       <span>密码</span>
@@ -1237,7 +1241,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612051500',
+  build: '202612051505',
   events: false,
   tags: -1,
   user: null,
@@ -2670,12 +2674,13 @@ saveUser();
 renderUser();
 }
 
-async function doAuthRegister(account, password, emailOpt) {
+async function doAuthRegister(account, password, emailOpt, inviteOpt) {
 const nickname = cleanText(account, 24);
 const err = await DB.rpc('register_user', {
 p_nickname: nickname,
 p_email: cleanText(emailOpt, 128),
 p_password: password,
+p_invite: cleanText(inviteOpt, 40),
 }, 30000);
 if (err && err.error) throw new Error(err.error);
 }
@@ -2688,6 +2693,7 @@ const sheet = $('#auth-sheet');
 const isReg = mode === 'register';
 $('#auth-title').textContent = isReg ? '注册' : '登录';
 $('#auth-email-row').hidden = !isReg;
+$('#auth-invite-row').hidden = !isReg;
 $('#auth-password2-row').hidden = !isReg;
 $('#auth-switch').textContent = isReg ? '已有账号？去登录' : '没有账号？去注册';
 $('#auth-submit').textContent = isReg ? '注册' : '登录';
@@ -2723,7 +2729,7 @@ setBusy(btn, true, '稍等…');
 hint('');
 try {
 if (state.authMode === 'register') {
-await doAuthRegister(account, password, form.elements.email.value || '');
+await doAuthRegister(account, password, form.elements.email.value || '', (form.elements.invite && form.elements.invite.value) || '');
 await doAuthLogin(account, password);
 toast('注册好了', 'good');
 } else {
