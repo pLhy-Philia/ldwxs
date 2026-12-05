@@ -1126,7 +1126,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051505</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051509</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1241,7 +1241,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612051505',
+  build: '202612051509',
   events: false,
   tags: -1,
   user: null,
@@ -1740,6 +1740,12 @@ return api('/rest/v1/file_group_members', { method: 'POST', prefer: 'return=mini
 async amIAdmin() {
 return api('/rest/v1/rpc/am_i_admin', { method: 'POST', body: {} });
 },
+async adminHiddenAll() {
+return api('/rest/v1/rpc/admin_hidden_all', { method: 'POST', body: {} });
+},
+async adminUnhide(kind, id) {
+return api('/rest/v1/rpc/admin_unhide', { method: 'POST', body: { p_kind: kind, p_id: id } });
+},
 async adminUsers() {
 return api('/rest/v1/rpc/admin_users', { method: 'POST', body: {} });
 },
@@ -2202,6 +2208,8 @@ if (!box) return;
 await refreshAdminFlag();
 if (!state.isAdmin) { box.replaceChildren(emptyBox('仅管理员可见。')); return; }
 box.replaceChildren(h('p', { class: 'hint' }, '加载中…'));
+let hidden = { posts: [], works: [], comments: [] };
+try { hidden = await DB.adminHiddenAll(); } catch (_) {}
 try {
 const users = await DB.adminUsers();
 box.replaceChildren();
