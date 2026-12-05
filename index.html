@@ -1122,7 +1122,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051406</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051420</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1151,8 +1151,8 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
     <section class="comments" id="work-comments">
       <h3 class="comments-title">评论 <span class="count" id="work-comment-count"></span></h3>
       <div class="comment-list" id="work-comment-list"></div>
+      <p class="hint" id="work-comment-login" hidden>登录后才能评论。<button class="link" type="button" id="work-comment-login-btn">去登录</button></p>
       <form id="work-comment-form" class="comment-form" autocomplete="off" novalidate>
-        <label class="field nick-field"><span>昵称</span><input type="text" name="nickname" maxlength="24" placeholder="怎么称呼你" data-nick></label>
         <textarea name="body" rows="2" maxlength="2000" placeholder="说点什么…"></textarea>
         <p class="hint" id="work-comment-hint"></p>
         <div class="form-foot"><button class="btn small primary" type="submit">发送</button></div>
@@ -1233,7 +1233,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612051406',
+  build: '202612051420',
   events: false,
   tags: -1,
   user: null,
@@ -3061,7 +3061,8 @@ e.preventDefault();
 const form = e.currentTarget;
 const btn = $('#reply-submit');
 const body = cleanText(form.elements.body.value, 4000);
-const nickname = state.user ? state.user.nickname : nickValue(form.elements.nickname);
+if (!state.user) { toast('登录后才能回复', 'bad'); openAuth('login'); return; }
+const nickname = state.user.nickname;
 const postId = Number(state.route.id);
 
 if (form.elements.website && form.elements.website.value) return;
@@ -3526,6 +3527,12 @@ $('#work-tags').after(statsBox);
 const attach = $('#work-attach');
 attach.replaceChildren();
 loadWorkComments(w.id);
+const cform = $('#work-comment-form');
+const clogin = $('#work-comment-login');
+if (cform && clogin) {
+cform.hidden = !state.user;
+clogin.hidden = !!state.user;
+}
 const batch = sortBatchFiles(filesOfBatch(state.allFiles, w.batch_id));
 batch.forEach((f) => {
 if (/^image\//.test(f.mime || '')) {
@@ -3677,6 +3684,7 @@ kidsOf(c.id).forEach((k) => list.append(node(k, true)));
 
 async function submitWorkComment(e) {
 e.preventDefault();
+if (!state.user) { toast('登录后才能评论', 'bad'); openAuth('login'); return; }
 const form = e.currentTarget;
 const workId = Number(form.dataset.workId || 0);
 if (!workId) return;
@@ -3844,6 +3852,12 @@ $('#reply-form').hidden = true;
 return;
 }
 $('#reply-form').hidden = false;
+if (!state.user && $('#reply-form')) {
+$('#reply-form').querySelectorAll('textarea, button').forEach((el) => { el.disabled = true; });
+hint('reply-hint', '登录后才能回复', '');
+} else if ($('#reply-form')) {
+$('#reply-form').querySelectorAll('textarea, button').forEach((el) => { el.disabled = false; });
+}
 box.append(
 h('h1', {}, p.title && p.title.trim() ? p.title : '（无标题）'),
 metaRow(postAuthorEl(p, true), h('span', { title: fmtAbs(p.created_at) }, fmtRel(p.created_at))),
@@ -3929,6 +3943,8 @@ $('#edit-cancel').addEventListener('click', closeEdit);
 $('#edit-sheet').addEventListener('click', (e) => { if (e.target.id === 'edit-sheet') closeEdit(); });
 $('#edit-add').addEventListener('change', addEditFiles);
 $('#work-comment-form').addEventListener('submit', submitWorkComment);
+const wcl = $('#work-comment-login-btn');
+if (wcl) wcl.addEventListener('click', () => openAuth('login'));
 const sf = $('#search-form');
 if (sf) sf.addEventListener('submit', (e) => {
 e.preventDefault();
