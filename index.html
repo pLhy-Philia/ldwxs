@@ -1091,7 +1091,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202612051137</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202612051139</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1202,7 +1202,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612051137',
+  build: '202612051139',
   events: false,
   tags: -1,
   user: null,
@@ -2431,9 +2431,7 @@ const chip = $('#user-chip');
 if (!btn || !chip) return;
 DIAG.user = state.user ? (state.user.nickname || 'yes') : null;
 refreshNotifBadge();
-refreshAdminFlag().then(() => {
-if (state.route && (state.route.name === 'profile' || state.route.name === 'admin')) handleRoute({ scroll: false });
-});
+refreshAdminFlag(); // 只更新标记，不重新进路由（否则会把正在加载的首页打断）
 document.body.classList.toggle('is-user', !!state.user);
 if (state.user) {
 $$('[data-nick]').forEach((input) => { input.value = state.user.nickname || ''; });
