@@ -841,6 +841,19 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 .admin-user { padding: .85rem 1rem; }
 .admin-user-head { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; margin-bottom: .3rem; }
 .admin-user .meta { font-size: .78rem; }
+
+/* 评论点赞 / 回复 */
+.comment-actions { display: flex; gap: .7rem; align-items: center; margin-top: .35rem; }
+.comment-like, .comment-reply {
+  border: 0; background: transparent; color: var(--muted);
+  font-size: .78rem; padding: 2px 6px; border-radius: 999px; cursor: pointer;
+}
+.comment-like:hover, .comment-reply:hover { background: var(--accent-soft); color: var(--text); }
+.comment-like.on { color: var(--red); font-weight: 600; }
+.comment-body.is-empty { display: none; }
+.comment-at { color: var(--muted); font-size: .74rem; }
+.comment.is-child, .reply.is-child { margin-left: 1.2rem; background: transparent; border-left: 2px solid color-mix(in srgb, var(--line) 80%, transparent); }
+.reply-actions { display: inline-flex; gap: .5rem; }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -1091,7 +1104,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202612051139</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202612051143</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1202,7 +1215,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612051139',
+  build: '202612051143',
   events: false,
   tags: -1,
   user: null,
@@ -1638,6 +1651,24 @@ return api(`/rest/v1/collection_items?collection_id=eq.${collectionId}&kind=eq.$
 },
 async itemsOfOwnerCollections(ownerId) {
 return api(`/rest/v1/collection_items?select=collection_id,kind,item_id&limit=2000`);
+},
+async commentLikeStats(kind) {
+return api('/rest/v1/rpc/comment_like_stats', { method: 'POST', body: { p_kind: kind } });
+},
+async likeComment(kind, id) {
+return api('/rest/v1/comment_likes', {
+method: 'POST', prefer: 'return=minimal',
+body: { kind, comment_id: id, user_id: state.user.id },
+});
+},
+async unlikeComment(kind, id) {
+return api(`/rest/v1/comment_likes?kind=eq.${kind}&comment_id=eq.${id}&user_id=eq.${state.user.id}`, { method: 'DELETE', prefer: 'return=minimal' });
+},
+async addReplyReply(postId, nickname, body, parentId) {
+return api('/rest/v1/replies', {
+method: 'POST', prefer: 'return=representation',
+body: { post_id: postId, nickname, body, ...(parentId ? { parent_id: parentId } : {}) },
+});
 },
 async amIAdmin() {
 return api('/rest/v1/rpc/am_i_admin', { method: 'POST', body: {} });
@@ -2641,6 +2672,7 @@ replies = (DEMO.replies[id] || []).slice();
 post = await DB.post(id);
 if (seq !== state.seq) return;
 replies = post ? await DB.replies(id) : [];
+state.replyLikes = post ? await DB.commentLikeStats('reply').catch(() => []) : [];
 }
 if (seq !== state.seq) return;
 state.post = post;
@@ -2785,7 +2817,8 @@ if (state.demo) { toast('演示模式：连上数据库后就能回复', 'bad');
 setBusy(btn, true, '发送中…');
 hint('reply-hint', '');
 try {
-await DB.addReply({ post_id: postId, nickname, body });
+await DB.addReply({ post_id: postId, nickname, body, ...(state.replyTo ? { parent_id: state.replyTo.id } : {}) });
+state.replyTo = null;
 store('nick', nickname);
 form.elements.body.value = '';
 await refreshPost(postId);
@@ -3285,29 +3318,92 @@ hint('work-comment-hint', '');
 list.replaceChildren(h('p', { class: 'hint' }, '评论加载中…'));
 try {
 const rows = state.demo ? DEMO.comments || [] : await DB.workComments(workId);
-renderWorkComments(rows);
+const stats = state.demo ? [] : await DB.commentLikeStats('work_comment').catch(() => []);
+renderWorkComments(rows, statMap(stats));
 } catch (e) {
 list.replaceChildren(h('p', { class: 'hint bad' }, friendlyError(e)));
 }
 }
 
-function renderWorkComments(rows) {
+function commentLikeBtn(kind, c, stats) {
+const st = stats[c.id] || { likes: 0, mine: false };
+return h('button', {
+class: 'comment-like' + (st.mine ? ' on' : ''),
+type: 'button',
+'aria-label': '点赞',
+onclick: async (e) => {
+e.preventDefault();
+e.stopPropagation();
+if (!state.user) { toast('点赞要先登录', 'bad'); openAuth('login'); return; }
+try {
+if (st.mine) await DB.unlikeComment(kind, c.id);
+else await DB.likeComment(kind, c.id);
+if (kind === 'work_comment') {
+const rows = await DB.workComments(Number($('#work-comment-form').dataset.workId));
+const s2 = await DB.commentLikeStats('work_comment').catch(() => []);
+renderWorkComments(rows, statMap(s2));
+} else {
+const postId = Number(state.route.id);
+state.replies = await DB.replies(postId);
+state.replyLikes = await DB.commentLikeStats('reply').catch(() => []);
+renderDetail();
+}
+} catch (err) { toast(friendlyError(err), 'bad'); }
+},
+}, (st.mine ? '❤ ' : '♡ ') + (st.likes || 0));
+}
+
+function statMap(list) {
+const m = {};
+(list || []).forEach((x) => { m[x.comment_id] = { likes: x.likes, mine: x.mine }; });
+return m;
+}
+
+function renderWorkComments(rows, stats) {
 const list = $('#work-comment-list');
 const cnt = $('#work-comment-count');
-if (cnt) cnt.textContent = rows.length ? '（' + rows.length + '）' : '';
+if (!list) return;
+const map = stats || {};
+cnt && (cnt.textContent = rows.length ? '（' + rows.length + '）' : '');
 list.replaceChildren();
 if (!rows.length) {
 list.append(h('p', { class: 'hint' }, '还没有评论，来说第一句。'));
 return;
 }
-rows.forEach((c) => {
-list.append(h('div', { class: 'comment' },
+const byId = {};
+rows.forEach((c) => { byId[c.id] = c; });
+const tops = rows.filter((c) => !c.parent_id || !byId[c.parent_id]);
+const kidsOf = (id) => rows.filter((c) => c.parent_id === id);
+
+const node = (c, isChild) => {
+const parent = c.parent_id ? byId[c.parent_id] : null;
+const el = h('div', { class: 'comment' + (isChild ? ' is-child' : '') },
 h('div', { class: 'comment-meta' },
 h('span', { class: 'comment-name' }, c.nickname || '匿名'),
 h('span', { title: fmtAbs(c.created_at) }, fmtRel(c.created_at)),
+parent ? h('span', { class: 'comment-at' }, '回复 @' + (parent.nickname || '匿名')) : null,
 ),
 h('div', { class: 'comment-body' }, c.body || ''),
-));
+h('div', { class: 'comment-actions' },
+commentLikeBtn('work_comment', c, map),
+h('button', {
+class: 'comment-reply', type: 'button',
+onclick: () => {
+const form = $('#work-comment-form');
+form.dataset.parentId = c.id;
+form.elements.body.placeholder = '回复 @' + (c.nickname || '匿名') + '：';
+form.elements.body.focus();
+hint('work-comment-hint', '正在回复 ' + (c.nickname || '匿名') + '，发送前可以点「取消回复」', '');
+},
+}, '回复'),
+),
+);
+return el;
+};
+
+tops.forEach((c) => {
+list.append(node(c, false));
+kidsOf(c.id).forEach((k) => list.append(node(k, true)));
 });
 }
 
@@ -3325,7 +3421,10 @@ const btn = form.querySelector('button[type="submit"]');
 btn.disabled = true;
 hint('work-comment-hint', '发送中…', '');
 try {
-await DB.addWorkComment({ work_id: workId, nickname, body });
+const parentId = Number(form.dataset.parentId || 0) || null;
+await DB.addWorkComment({ work_id: workId, nickname, body, ...(parentId ? { parent_id: parentId } : {}) });
+form.dataset.parentId = '';
+form.elements.body.placeholder = '说点什么…';
 await loadWorkComments(workId);
 hint('work-comment-hint', '已发送', 'good');
 } catch (err) {
@@ -3495,11 +3594,30 @@ list.replaceChildren();
 if (!state.replies.length) {
 list.append(emptyBox('还没有回复。'));
 } else {
+const replyMap = statMap(state.replyLikes || []);
+const replyById = {};
+state.replies.forEach((r) => { replyById[r.id] = r; });
 state.replies.forEach((r) => {
-const card = h('div', { class: 'card reply' },
-h('div', { class: 'who' }, r.nickname || '匿名'),
+const parent = r.parent_id ? replyById[r.parent_id] : null;
+const card = h('div', { class: 'card reply' + (parent ? ' is-child' : '') },
+h('div', { class: 'who' }, r.nickname || '匿名', parent ? h('span', { class: 'comment-at' }, ' 回复 @' + (parent.nickname || '匿名')) : ''),
 h('div', { class: 'content' }, r.body || ''),
-h('div', { class: 'meta' }, h('span', { title: fmtAbs(r.created_at) }, fmtRel(r.created_at))),
+h('div', { class: 'meta' },
+h('span', { title: fmtAbs(r.created_at) }, fmtRel(r.created_at)),
+h('span', { class: 'reply-actions' },
+commentLikeBtn('reply', r, replyMap),
+h('button', {
+class: 'comment-reply', type: 'button',
+onclick: () => {
+state.replyTo = r;
+const form = $('#reply-form');
+form.elements.body.placeholder = '回复 @' + (r.nickname || '匿名') + '：';
+form.elements.body.focus();
+hint('reply-hint', '正在回复 ' + (r.nickname || '匿名'), '');
+},
+}, '回复'),
+),
+),
 );
 if (state.adminKey) {
 card.append(h('div', { class: 'admin-bar' },
