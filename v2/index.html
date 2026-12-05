@@ -863,6 +863,8 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 /* 文件权限开关与入口 */
 .fa-toggle { display: inline-flex; align-items: center; gap: .3rem; font-size: .78rem; color: var(--muted); margin-left: auto; }
 .me-links { display: grid; gap: .5rem; }
+.ban-toggle input:checked { accent-color: var(--bad); }
+.admin-user-head { flex-wrap: wrap; }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -1122,7 +1124,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051420</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051449</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1233,7 +1235,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612051420',
+  build: '202612051449',
   events: false,
   tags: -1,
   user: null,
@@ -1514,7 +1516,7 @@ const txt = await res.text();
 if (!res.ok) {
 // 登录态过期：试着刷新一次再重试
 if (res.status === 401 && state.user && state.user.refresh) {
-const ok = await refreshSession();
+const ok = await refreshSession(true);
 if (ok) return api(path, opts);
 }
 let msg = txt;
@@ -1693,6 +1695,9 @@ body: { post_id: postId, nickname, body, ...(parentId ? { parent_id: parentId } 
 },
 async amIFileUser() {
 return api('/rest/v1/rpc/am_i_file_user', { method: 'POST', body: {} });
+},
+async setBanned(userId, banned) {
+return api('/rest/v1/rpc/admin_set_banned', { method: 'POST', body: { p_user: userId, p_banned: banned } });
 },
 async setFileAccess(userId, allow) {
 return api('/rest/v1/rpc/admin_set_file_access', { method: 'POST', body: { p_user: userId, p_allow: allow } });
@@ -2199,6 +2204,17 @@ box.append(h('div', { class: 'card admin-user' },
 h('div', { class: 'admin-user-head' },
 h('strong', {}, u.nickname || '（无昵称）'),
 h('span', { class: 'hint' }, u.email || '无邮箱'),
+h('label', { class: 'fa-toggle ban-toggle' },
+h('input', {
+type: 'checkbox', checked: !!u.banned,
+onchange: async (e) => {
+const on = e.currentTarget.checked;
+if (on && !confirm('封禁「' + (u.nickname || '') + '」？封禁后对方无法登录。')) { e.currentTarget.checked = false; return; }
+try { await DB.setBanned(u.id, on); toast(on ? '已封禁' : '已解封', 'good'); }
+catch (err) { e.currentTarget.checked = !on; toast(friendlyError(err), 'bad'); }
+},
+}), ' 封禁',
+),
 h('label', { class: 'fa-toggle' },
 h('input', {
 type: 'checkbox', checked: !!u.file_access,
@@ -2541,8 +2557,36 @@ function internalEmail(account) {
 return String(account).toLowerCase().trim() + '@user.ludao.local';
 }
 
-async function refreshSession() {
+function jwtExpMs(token) {
+try {
+const part = String(token || '').split('.')[1];
+if (!part) return 0;
+const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
+return (json.exp || 0) * 1000;
+} catch (_) { return 0; }
+}
+
+// 多标签页同时刷新会互相把对方的 refresh token 作废，这里用本地时间戳做单车道
+const REFRESH_LOCK_KEY = 'ldwxs_refresh_at';
+
+async function refreshSession(force) {
 if (!state.user || !state.user.refresh) return false;
+const exp = jwtExpMs(state.user.jwt);
+if (!force && exp && exp > Date.now() + 120000) return true; // 还没过期，不折腾
+
+if (!force) {
+const last = Number(store(REFRESH_LOCK_KEY) || 0);
+if (Date.now() - last < 20000) {
+// 别的标签刚刷新过：直接读它存下的新令牌
+const saved = loadUser();
+if (saved && saved.jwt && jwtExpMs(saved.jwt) > Date.now() + 60000) {
+state.user = saved;
+saveUser();
+return true;
+}
+}
+}
+
 try {
 const r = await fetch(baseUrl() + '/auth/v1/token?grant_type=refresh_token', {
 method: 'POST',
@@ -2555,6 +2599,7 @@ if (!j.access_token) return false;
 state.user.jwt = j.access_token;
 state.user.refresh = j.refresh_token || state.user.refresh;
 saveUser();
+store(REFRESH_LOCK_KEY, String(Date.now()));
 return true;
 } catch (_) { return false; }
 }
