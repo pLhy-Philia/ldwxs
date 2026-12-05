@@ -859,6 +859,10 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 .icon-btn { padding: .25rem .5rem; font-size: .95rem; line-height: 1; }
 .comment-del { border: 0; background: transparent; color: var(--muted); font-size: .78rem; padding: 2px 6px; border-radius: 999px; cursor: pointer; }
 .comment-del:hover { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
+
+/* 文件权限开关与入口 */
+.fa-toggle { display: inline-flex; align-items: center; gap: .3rem; font-size: .78rem; color: var(--muted); margin-left: auto; }
+.me-links { display: grid; gap: .5rem; }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -1045,6 +1049,18 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
   </section>
 
   <!-- ========== 关于 ========== -->
+  <!-- ========== 文件（需授权） ========== -->
+  <section id="view-files" class="view" hidden>
+    <div class="view-head"><h2>文件</h2></div>
+    <div id="files-body"></div>
+  </section>
+
+  <!-- ========== 单个群组 ========== -->
+  <section id="view-group" class="view" hidden>
+    <div id="group-head"></div>
+    <div id="group-body"></div>
+  </section>
+
   <!-- ========== 用户列表（仅管理员） ========== -->
   <section id="view-admin" class="view" hidden>
     <div class="view-head">
@@ -1106,7 +1122,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051212</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051406</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1217,7 +1233,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612051212',
+  build: '202612051406',
   events: false,
   tags: -1,
   user: null,
@@ -1675,6 +1691,41 @@ method: 'POST', prefer: 'return=representation',
 body: { post_id: postId, nickname, body, ...(parentId ? { parent_id: parentId } : {}) },
 });
 },
+async amIFileUser() {
+return api('/rest/v1/rpc/am_i_file_user', { method: 'POST', body: {} });
+},
+async setFileAccess(userId, allow) {
+return api('/rest/v1/rpc/admin_set_file_access', { method: 'POST', body: { p_user: userId, p_allow: allow } });
+},
+async groupDirectory() {
+return api('/rest/v1/rpc/group_user_directory', { method: 'POST', body: {} });
+},
+async sharedFiles(groupId) {
+const q = groupId === null ? 'group_id=is.null' : `group_id=eq.${groupId}`;
+return api(`/rest/v1/shared_files?select=*&${q}&order=created_at.desc&limit=200`);
+},
+async addSharedFile(row) {
+return api('/rest/v1/shared_files', { method: 'POST', prefer: 'return=representation', body: row });
+},
+async deleteSharedFile(id) {
+return api(`/rest/v1/shared_files?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', prefer: 'return=minimal' });
+},
+async myGroups() {
+return api('/rest/v1/file_groups?select=*&order=created_at.desc');
+},
+async createGroup(name) {
+return api('/rest/v1/file_groups', { method: 'POST', prefer: 'return=representation', body: { owner: state.user.id, name } });
+},
+async groupInfo(id) {
+const rows = await api(`/rest/v1/file_groups?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
+return rows[0] || null;
+},
+async groupMembers(id) {
+return api(`/rest/v1/file_group_members?select=*&group_id=eq.${id}`);
+},
+async addGroupMember(gid, uid) {
+return api('/rest/v1/file_group_members', { method: 'POST', prefer: 'return=minimal', body: { group_id: gid, user_id: uid, added_by: state.user.id } });
+},
 async amIAdmin() {
 return api('/rest/v1/rpc/am_i_admin', { method: 'POST', body: {} });
 },
@@ -1956,6 +2007,184 @@ posts.forEach((p) => target.append(postCard(p)));
 }
 
 /* ================= 消息 ================= */
+/* ================= 文件（需授权） ================= */
+async function uploadSharedFile(file, groupId) {
+const ext = (file.name.split('.').pop() || 'bin').slice(0, 8).toLowerCase();
+const obj = `shared/${uuid()}.${ext}`;
+await uploadObject(obj, file, () => {}, 'uploads');
+await DB.addSharedFile({
+owner: state.user.id,
+group_id: groupId,
+name: cleanText(file.name, 200) || '文件',
+path: obj,
+size: file.size || 0,
+mime: file.type || 'application/octet-stream',
+});
+}
+
+function sharedFileRow(f, onChanged) {
+return h('article', { class: 'file card' },
+h('div', { class: 'thumb' }, h('span', { class: 'ext' }, (f.name || '').split('.').pop()?.slice(0, 6).toUpperCase() || 'FILE')),
+h('div', { class: 'body' },
+h('span', { class: 'name' }, f.name || '文件'),
+h('span', { class: 'sub' }, `${fmtSize(f.size)} · ${fmtRel(f.created_at)}`),
+h('div', { class: 'file-actions' },
+h('a', { class: 'btn small', href: publicUrl(f.path), download: f.name || 'download', target: '_blank', rel: 'noopener' }, '下载'),
+f.owner === (state.user && state.user.id)
+? h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+if (!confirm('删掉这个文件？')) return;
+try { await DB.deleteSharedFile(f.id); DB.deleteObject('uploads', f.path).catch(() => {}); onChanged && onChanged(); }
+catch (err) { toast(friendlyError(err), 'bad'); }
+} }, '删除')
+: null,
+),
+),
+);
+}
+
+async function refreshFiles() {
+const body = $('#files-body');
+if (!body) return;
+if (!state.user) { body.replaceChildren(emptyBox('登录后可用。')); return; }
+body.replaceChildren(h('p', { class: 'hint' }, '加载中…'));
+let allowed = false;
+try { allowed = await DB.amIFileUser(); } catch (_) {}
+state.fileAccess = allowed;
+if (!allowed) { body.replaceChildren(emptyBox('需要管理员开通文件权限。')); return; }
+
+let mine = [];
+let groups = [];
+try {
+mine = await DB.sharedFiles(null);
+groups = await DB.myGroups();
+} catch (e) { body.replaceChildren(h('p', { class: 'hint bad' }, friendlyError(e))); return; }
+
+const reload = () => refreshFiles();
+
+const uploadForm = h('form', { class: 'form card', novalidate: '' },
+h('div', { class: 'drop', id: 'shared-drop' },
+h('span', { class: 'drop-icon' }, '＋'),
+h('span', { class: 'drop-text' }, '选文件上传'),
+h('span', { class: 'drop-sub' }, '只有你能看到这里的私人文件'),
+),
+h('p', { class: 'hint', id: 'shared-hint' }),
+);
+const input = h('input', { type: 'file', multiple: true, hidden: '' });
+uploadForm.append(input);
+uploadForm.addEventListener('submit', (e) => e.preventDefault());
+input.addEventListener('change', async () => {
+const files = Array.from(input.files || []);
+input.value = '';
+for (const f of files) {
+hint('shared-hint', '上传中：' + f.name, '');
+try { await uploadSharedFile(f, null); }
+catch (err) { hint('shared-hint', friendlyError(err), 'bad'); return; }
+}
+hint('shared-hint', '上传好了', 'good');
+await reload();
+});
+uploadForm.querySelector('.drop').addEventListener('click', () => input.click());
+
+const myList = h('div', { class: 'grid' });
+myList.append(...(mine.length ? mine.map((f) => sharedFileRow(f, reload)) : [emptyBox('还没有文件。')]));
+
+const groupList = h('div', { class: 'collections' });
+groups.forEach((g) => groupList.append(h('a', { class: 'collection-chip', href: '#/g/' + g.id }, '📁 ' + g.name)));
+if (!groups.length) groupList.append(h('span', { class: 'hint' }, '还没有群组。'));
+
+const createForm = h('form', { class: 'collection-new', novalidate: '' },
+h('input', { type: 'text', name: 'name', maxlength: '40', placeholder: '新建群组' }),
+h('button', { class: 'btn small', type: 'submit' }, '创建'),
+);
+createForm.addEventListener('submit', async (e) => {
+e.preventDefault();
+const name = cleanText(createForm.elements.name.value, 40);
+if (!name) return toast('起个名字', 'bad');
+try { await DB.createGroup(name); toast('建好了', 'good'); await reload(); }
+catch (err) { toast(friendlyError(err), 'bad'); }
+});
+
+body.replaceChildren(
+h('h3', { class: 'search-h' }, '我的文件'),
+uploadForm,
+myList,
+h('h3', { class: 'search-h' }, '我的群组'),
+groupList,
+createForm,
+);
+}
+
+async function refreshGroup(id) {
+const head = $('#group-head');
+const body = $('#group-body');
+if (!head || !body) return;
+head.replaceChildren(h('p', { class: 'hint' }, '加载中…'));
+body.replaceChildren();
+if (!state.user) { head.replaceChildren(emptyBox('登录后可用。')); return; }
+let info = null;
+try { info = await DB.groupInfo(id); } catch (e) { head.replaceChildren(h('p', { class: 'hint bad' }, friendlyError(e))); return; }
+if (!info) { head.replaceChildren(emptyBox('没有这个群组。')); return; }
+
+const [members, files] = await Promise.all([DB.groupMembers(id).catch(() => []), DB.sharedFiles(id).catch(() => [])]);
+const isOwner = state.user.id === info.owner;
+const ids = members.map((m) => m.user_id);
+if (!ids.includes(info.owner)) ids.unshift(info.owner);
+const profiles = await DB.profiles(ids).catch(() => ({}));
+const nameOf = (uid) => (profiles[uid] && profiles[uid].nickname) || '成员';
+
+head.replaceChildren(h('div', { class: 'view-head' },
+h('h2', {}, '📁 ' + info.name),
+h('p', { class: 'page-lede' }, `${ids.length} 人`),
+));
+
+const memberRow = h('div', { class: 'collections' });
+ids.forEach((uid) => memberRow.append(h('span', { class: 'collection-chip' }, nameOf(uid) + (uid === info.owner ? ' · 组建人' : ''))));
+
+const reload = () => refreshGroup(id);
+const parts = [h('h3', { class: 'search-h' }, '成员'), memberRow];
+
+if (isOwner) {
+const form = h('form', { class: 'collection-new', novalidate: '' });
+const sel = h('select', { name: 'member' });
+try {
+const dir = await DB.groupDirectory();
+dir.filter((u) => !ids.includes(u.id)).forEach((u) => sel.append(h('option', { value: u.id }, u.nickname || '未命名')));
+} catch (_) {}
+form.append(sel, h('button', { class: 'btn small', type: 'submit' }, '拉进来'));
+form.addEventListener('submit', async (e) => {
+e.preventDefault();
+if (!sel.value) return;
+try { await DB.addGroupMember(id, sel.value); toast('已加入', 'good'); await reload(); }
+catch (err) { toast(friendlyError(err), 'bad'); }
+});
+parts.push(h('p', { class: 'hint' }, '只能看到昵称。'), form);
+}
+
+const input = h('input', { type: 'file', multiple: true, hidden: '' });
+const drop = h('div', { class: 'drop', id: 'group-drop' },
+h('span', { class: 'drop-icon' }, '＋'),
+h('span', { class: 'drop-text' }, '上传到群组'),
+h('span', { class: 'drop-sub' }, '群里的人都能下载'),
+);
+drop.addEventListener('click', () => input.click());
+input.addEventListener('change', async () => {
+const list = Array.from(input.files || []);
+input.value = '';
+for (const f of list) {
+hint('group-hint', '上传中：' + f.name, '');
+try { await uploadSharedFile(f, Number(id)); }
+catch (err) { hint('group-hint', friendlyError(err), 'bad'); return; }
+}
+hint('group-hint', '上传好了', 'good');
+await reload();
+});
+const grid = h('div', { class: 'grid' });
+grid.append(...(files.length ? files.map((f) => sharedFileRow(f, reload)) : [emptyBox('群里还没有文件。')]));
+parts.push(h('h3', { class: 'search-h' }, '文件'), drop, input, h('p', { class: 'hint', id: 'group-hint' }), grid);
+
+body.replaceChildren(...parts);
+}
+
 async function refreshAdminUsers() {
 const box = $('#admin-users');
 if (!box) return;
@@ -1970,6 +2199,16 @@ box.append(h('div', { class: 'card admin-user' },
 h('div', { class: 'admin-user-head' },
 h('strong', {}, u.nickname || '（无昵称）'),
 h('span', { class: 'hint' }, u.email || '无邮箱'),
+h('label', { class: 'fa-toggle' },
+h('input', {
+type: 'checkbox', checked: !!u.file_access,
+onchange: async (e) => {
+const on = e.currentTarget.checked;
+try { await DB.setFileAccess(u.id, on); toast(on ? '已开通文件权限' : '已取消文件权限', 'good'); }
+catch (err) { e.currentTarget.checked = !on; toast(friendlyError(err), 'bad'); }
+},
+}), ' 文件',
+),
 ),
 h('div', { class: 'meta' },
 h('span', {}, `作品 ${u.works || 0}`),
@@ -2105,6 +2344,14 @@ h('a', { class: 'more', href: '#/notifications' }, '全部消息 →'),
 card.replaceChildren(h('h3', {}, '消息'), h('p', { class: 'hint' }, '消息加载失败，稍后刷新试试'));
 }
 
+let hasFiles = false;
+try { hasFiles = await DB.amIFileUser(); } catch (_) { hasFiles = false; }
+state.fileAccess = hasFiles;
+if (hasFiles) {
+box.append(h('div', { class: 'me-links' },
+h('a', { class: 'card me-card admin-entry', href: '#/files' }, '📁 文件与群组 →'),
+));
+}
 if (state.isAdmin) {
 box.append(h('a', { class: 'card me-card admin-entry', href: '#/admin' }, '👥 用户列表 →'));
 }
@@ -2503,13 +2750,14 @@ if (!parts.length) return { name: 'home' };
 if (parts[0] === 'post' && parts[1]) return { name: 'post', id: parts[1] };
 if (parts[0] === 'u' && parts[1]) return { name: 'profile', nick: parts[1] };
 if (parts[0] === 'me') return { name: 'profile', nick: 'me' };
-if (parts[0] === 'files') return { name: 'works' }; // 文件页已并入作品
-if (['community', 'works', 'search', 'notifications', 'admin', 'about'].includes(parts[0])) return { name: parts[0] };
+if (parts[0] === 'files') return { name: 'files' };
+if (parts[0] === 'g' && parts[1]) return { name: 'group', id: parts[1] };
+if (['community', 'works', 'files', 'search', 'notifications', 'admin', 'about'].includes(parts[0])) return { name: parts[0] };
 if (parts[0] === 'c' && parts[1]) return { name: 'collection', id: parts[1] };
 return { name: 'home' };
 }
 
-const VIEW_LABEL = { home: '', community: '社区', works: '作品', search: '搜索', collection: '合集', notifications: '消息', admin: '用户列表', profile: '个人主页', about: '关于' };
+const VIEW_LABEL = { home: '', community: '社区', works: '作品', files: '文件', group: '群组', search: '搜索', collection: '合集', notifications: '消息', admin: '用户列表', profile: '个人主页', about: '关于' };
 
 async function fetchWorksData(tag, limit) {
 if (state.demo) return { works: DEMO.works.slice(0, limit), files: DEMO.files, profiles: {} };
@@ -2703,6 +2951,8 @@ if (r.name === 'home') return refreshHome(seq);
 if (r.name === 'community') return refreshCommunity(seq);
 if (r.name === 'works') return refreshWorks(seq);
 if (r.name === 'admin') return refreshAdminUsers();
+if (r.name === 'files') return refreshFiles();
+if (r.name === 'group') return refreshGroup(r.id);
 if (r.name === 'search') return refreshSearch();
 if (r.name === 'notifications') return refreshNotifications();
 if (r.name === 'collection') return refreshCollection(r.id);
