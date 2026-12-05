@@ -828,6 +828,19 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 .post-author-name { font-weight: 600; color: var(--text); }
 .post-author.clickable { cursor: pointer; }
 .post-author.clickable:hover { background: var(--accent-soft); }
+
+/* 个人中心：消息摘要 + 管理员入口 */
+#profile-me-extra { display: grid; gap: .7rem; margin: 1rem 0 1.4rem; }
+.me-card { padding: .9rem 1rem; }
+.me-card h3 { font-size: .98rem; margin-bottom: .5rem; }
+.me-notif { display: flex; gap: .45rem; align-items: baseline; font-size: .88rem; padding: .18rem 0; }
+.me-notif-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.me-card .more { display: inline-block; margin-top: .4rem; font-size: .82rem; }
+.admin-entry { display: block; text-decoration: none; color: var(--text); font-weight: 600; }
+.admin-entry:hover { text-decoration: none; transform: translateY(-1px); }
+.admin-user { padding: .85rem 1rem; }
+.admin-user-head { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; margin-bottom: .3rem; }
+.admin-user .meta { font-size: .78rem; }
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -844,16 +857,14 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
     </a>
     <nav class="nav" aria-label="主导航">
       <a href="#/" data-nav="home">首页</a>
-      <a href="#/community" data-nav="community">社区</a>
       <a href="#/works" data-nav="works">作品</a>
-      <a href="#/search" data-nav="search">搜索</a>
-      <a href="#/notifications" data-nav="notifications">消息<span class="badge" id="notif-badge" hidden></span></a>
-      <a href="#/about" data-nav="about">关于</a>
+      <a href="#/community" data-nav="community">社区</a>
     </nav>
     <button class="btn small ghost" type="button" id="login-btn" hidden onclick="window.__openAuth && window.__openAuth('login')">登录</button>
-    <a class="user-chip" id="user-chip" href="#/me" hidden>
+    <a class="user-chip" id="user-chip" href="#/me" hidden title="个人中心">
       <img id="user-chip-avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" width="26" height="26">
       <span id="user-chip-name"></span>
+      <span class="badge" id="notif-badge" hidden></span>
     </a>
   </div>
 </header>
@@ -869,20 +880,21 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
       <h1>LuDao文学社</h1>
       <p class="lede">一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。</p>
       <div class="hero-actions">
-        <a class="btn" href="#/files">上传 / 下载文件</a>
+        <a class="btn primary" href="#/works">发布作品</a>
         <a class="btn" href="#/community">去社区聊聊</a>
+        <a class="btn ghost" href="#/search">搜索</a>
       </div>
       <ul class="stats" id="stats"></ul>
     </div>
 
     <div class="section-head">
-      <h2>最新作品</h2>
-      <a class="more" href="#/files">全部 →</a>
+      <h2>精选作品</h2>
+      <a class="more" href="#/works">全部 →</a>
     </div>
     <div id="home-files" class="stack"></div>
 
     <div class="section-head">
-      <h2>最新话题</h2>
+      <h2>论坛精选</h2>
       <a class="more" href="#/community">全部 →</a>
     </div>
     <div id="home-posts" class="stack"></div>
@@ -1010,11 +1022,21 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
   <!-- ========== 个人主页 ========== -->
   <section id="view-profile" class="view" hidden>
     <div id="profile-head"></div>
+    <div id="profile-me-extra" hidden></div>
     <div id="profile-collections" class="collections-block" hidden></div>
     <div id="profile-works" class="stack"></div>
   </section>
 
   <!-- ========== 关于 ========== -->
+  <!-- ========== 用户列表（仅管理员） ========== -->
+  <section id="view-admin" class="view" hidden>
+    <div class="view-head">
+      <h2>用户列表</h2>
+      <p class="page-lede">只有管理员能看到这一页。</p>
+    </div>
+    <div id="admin-users" class="stack"></div>
+  </section>
+
   <!-- ========== 消息 ========== -->
   <section id="view-notifications" class="view" hidden>
     <div class="view-head">
@@ -1047,27 +1069,6 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
   </section>
 
   <!-- ========== 文件（上传 / 下载） ========== -->
-  <section id="view-files" class="view" hidden>
-    <div class="view-head">
-      <h2>文件</h2>
-      <p class="page-lede">零散文件放这里，谁都能下载。作品里的图片请去「作品」看。</p>
-    </div>
-    <form id="file-form" class="form card">
-      <label class="drop" id="fdrop">
-        <input type="file" id="finput" multiple hidden>
-        <span class="drop-icon" aria-hidden="true">＋</span>
-        <span class="drop-text">点击选择文件，或拖进来，可多选</span>
-        <span class="drop-sub">需要登录 · 单个不超过 <span data-max-mb>25</span> MB</span>
-      </label>
-      <div id="fchosen" class="chosen"></div>
-      <p class="hint" id="file-hint"></p>
-      <div class="form-foot">
-        <button class="btn primary" type="submit" id="file-submit">上传</button>
-      </div>
-    </form>
-    <div class="grid" id="file-list"></div>
-  </section>
-
   <section id="view-about" class="view" hidden>
     <h1>关于</h1>
     <div class="card prose">
@@ -1092,7 +1093,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202611301238</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202612051135</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1203,7 +1204,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202611301238',
+  build: '202612051135',
   events: false,
   tags: -1,
   user: null,
@@ -1640,6 +1641,12 @@ return api(`/rest/v1/collection_items?collection_id=eq.${collectionId}&kind=eq.$
 async itemsOfOwnerCollections(ownerId) {
 return api(`/rest/v1/collection_items?select=collection_id,kind,item_id&limit=2000`);
 },
+async amIAdmin() {
+return api('/rest/v1/rpc/am_i_admin', { method: 'POST', body: {} });
+},
+async adminUsers() {
+return api('/rest/v1/rpc/admin_users', { method: 'POST', body: {} });
+},
 async notifications(limit = 50) {
 return api(`/rest/v1/notifications?select=*&order=created_at.desc&limit=${limit}`);
 },
@@ -1915,6 +1922,35 @@ posts.forEach((p) => target.append(postCard(p)));
 }
 
 /* ================= 消息 ================= */
+async function refreshAdminUsers() {
+const box = $('#admin-users');
+if (!box) return;
+await refreshAdminFlag();
+if (!state.isAdmin) { box.replaceChildren(emptyBox('只有管理员能看这一页。')); return; }
+box.replaceChildren(h('p', { class: 'hint' }, '加载中…'));
+try {
+const users = await DB.adminUsers();
+box.replaceChildren();
+users.forEach((u) => {
+box.append(h('div', { class: 'card admin-user' },
+h('div', { class: 'admin-user-head' },
+h('strong', {}, u.nickname || '（无昵称）'),
+h('span', { class: 'hint' }, u.email || '无邮箱'),
+),
+h('div', { class: 'meta' },
+h('span', {}, `作品 ${u.works || 0}`),
+h('span', {}, `帖子 ${u.posts || 0}`),
+h('span', {}, `评论 ${u.comments || 0}`),
+h('span', {}, '加入 ' + fmtShot(String(u.created_at || '').slice(0, 10))),
+h('span', {}, u.last_sign_in_at ? '最近登录 ' + fmtRel(u.last_sign_in_at) : '从未登录'),
+),
+));
+});
+} catch (e) {
+box.replaceChildren(h('p', { class: 'hint bad' }, friendlyError(e)));
+}
+}
+
 async function refreshNotifications() {
 const box = $('#notif-list');
 if (!box) return;
@@ -1954,6 +1990,12 @@ const w = (state.works || []).find((x) => x.id === n.target_id)
 || (state.profileWorks || []).find((x) => x.id === n.target_id);
 if (w) { openWork(w); return; }
 location.hash = '#/works';
+}
+
+async function refreshAdminFlag() {
+state.isAdmin = false;
+if (!state.user || state.demo) return;
+try { state.isAdmin = !!(await DB.amIAdmin()); } catch (_) { state.isAdmin = false; }
 }
 
 async function refreshNotifBadge() {
@@ -2001,6 +2043,39 @@ box.replaceChildren(h('p', { class: 'hint bad' }, friendlyError(e)));
 }
 
 /* ================= 合集 ================= */
+async function renderProfileExtra(prof, isMe) {
+const box = $('#profile-me-extra');
+if (!box) return;
+box.hidden = true;
+box.replaceChildren();
+if (!isMe || !state.user || !prof || state.user.id !== prof.id) return;
+box.hidden = false;
+await refreshAdminFlag();
+
+const card = h('div', { class: 'card me-card' }, h('h3', {}, '消息'), h('p', { class: 'hint' }, '加载中…'));
+box.append(card);
+try {
+const rows = await DB.notifications(3);
+const unread = rows.filter((r) => !r.is_read).length;
+const items = rows.slice(0, 3).map((n) => h('div', { class: 'me-notif' },
+h('span', {}, n.kind === 'like' ? '❤️' : n.kind === 'comment' ? '💬' : '↩️'),
+h('span', { class: 'me-notif-text' }, n.kind === 'like' ? `${n.actor || '有人'} 赞了你的作品` : `${n.actor || '匿名'}：${n.preview || ''}`),
+h('span', { class: 'hint' }, fmtRel(n.created_at)),
+));
+card.replaceChildren(
+h('h3', {}, '消息' + (unread ? ` · ${unread} 条未读` : '')),
+...(rows.length ? items : [h('p', { class: 'hint' }, '还没有新消息')]),
+h('a', { class: 'more', href: '#/notifications' }, '全部消息 →'),
+);
+} catch (_) {
+card.replaceChildren(h('h3', {}, '消息'), h('p', { class: 'hint' }, '消息加载失败，稍后刷新试试'));
+}
+
+if (state.isAdmin) {
+box.append(h('a', { class: 'card me-card admin-entry', href: '#/admin' }, '👥 用户列表 →'));
+}
+}
+
 async function renderProfileCollections(ownerId) {
 const box = $('#profile-collections');
 if (!box) return;
@@ -2063,655 +2138,6 @@ const stack = h('div', { class: 'stack' });
 works.forEach((w) => stack.append(workCard(w, state.allFiles || [], state.profiles || {})));
 posts.forEach((p) => stack.append(postCard(p)));
 items.append(...(rows.length ? [stack] : [emptyBox('这个合集还是空的')]));
-}
-
-/* ================= 文件页（上传 / 下载） ================= */
-let fileQueue = [];
-
-function renderFileQueue() {
-const box = $('#fchosen');
-if (!box) return;
-box.replaceChildren();
-box.hidden = !fileQueue.length;
-fileQueue.forEach((f) => {
-box.append(h('span', { class: 'chosen-item' },
-h('span', { class: 'chosen-name' }, f.name),
-h('button', { class: 'chosen-x', type: 'button', 'aria-label': '移除', onclick: () => {
-fileQueue = fileQueue.filter((x) => x !== f);
-renderFileQueue();
-} }, '×'),
-));
-});
-}
-
-async function submitFileForm(e) {
-e.preventDefault();
-if (!state.user) { hint('file-hint', '上传文件要先登录', 'bad'); return; }
-if (!fileQueue.length) { hint('file-hint', '先选一个文件', 'bad'); return; }
-const btn = $('#file-submit');
-btn.disabled = true;
-hint('file-hint', '正在上传…', '');
-let ok = 0;
-for (const raw of fileQueue.slice()) {
-try {
-const ready = await maybeCompress(raw);
-const obj = uuid() + (ready.name && ready.name.includes('.') ? '.' + ready.name.split('.').pop() : '');
-await uploadObject(obj, ready, () => {}, 'uploads');
-const thumb = await uploadThumb(obj, ready);
-await DB.addFile({
-nickname: state.user.nickname || '匿名',
-owner: state.user.id,
-description: '',
-name: raw.name,
-path: obj,
-...(thumb ? { thumb_path: thumb } : {}),
-size: ready.size,
-mime: ready.type || 'application/octet-stream',
-batch_id: null,
-});
-ok += 1;
-fileQueue = fileQueue.filter((x) => x !== raw);
-} catch (err) {
-hint('file-hint', friendlyError(err), 'bad');
-break;
-}
-}
-renderFileQueue();
-btn.disabled = false;
-if (ok) {
-hint('file-hint', `已上传 ${ok} 个文件`, 'good');
-await refreshFilesView();
-}
-}
-
-async function refreshFilesView() {
-const list = $('#file-list');
-if (!list) return;
-list.__sig = null;
-const files = (state.demo ? DEMO.files : await DB.allFiles()).filter((f) => !f.batch_id); // 只列零散文件，作品里的图去作品里看
-renderFileList(list, files);
-}
-
-async function removeLooseFile(f) {
-if (!confirm('删掉「' + (f.name || '这个文件') + '」？')) return;
-try {
-await DB.deleteFile(f.id);
-} catch (err) { toast(friendlyError(err), 'bad'); return; }
-DB.deleteObject('uploads', f.path).catch(() => {});
-if (f.thumb_path) DB.deleteObject('uploads', f.thumb_path).catch(() => {});
-toast('已删除', 'good');
-await refreshFilesView();
-}
-
-function renderFileList(list, files) {
-const sig = 'f|' + (files || []).map((f) => f.id).join(',');
-if (list.__sig === sig) return;
-list.__sig = sig;
-list.replaceChildren();
-if (!files || !files.length) { list.append(emptyBox('还没有文件。传一个试试？')); return; }
-files.forEach((f) => {
-const isImg = /^image\//.test(f.mime || '');
-const thumb = isImg
-? h('div', { class: 'thumb' }, h('img', { src: publicUrl(f.thumb_path || f.path), alt: '', loading: 'lazy' }))
-: h('div', { class: 'thumb' }, h('span', { class: 'ext' }, (f.name || '').split('.').pop()?.slice(0, 6).toUpperCase() || 'FILE'));
-list.append(h('article', { class: 'file card' },
-thumb,
-h('div', { class: 'body' },
-h('span', { class: 'name' }, f.name || '文件'),
-h('span', { class: 'sub' }, `${fmtSize(f.size)} · ${f.nickname || '匿名'}`),
-h('div', { class: 'file-actions' },
-h('button', { class: 'btn small', type: 'button', onclick: () => downloadFile(f) }, '下载'),
-state.user && f.owner === state.user.id
-? h('button', { class: 'btn small danger', type: 'button', onclick: () => removeLooseFile(f) }, '删除')
-: null,
-),
-),
-));
-});
-}
-
-function renderWorks(target, works, files, profiles, emptyText) {
-const sig = 'w|' + (state.adminKey ? 'A' : '') + '|' + (emptyText || '') + '|'
-+ works.map((w) => w.id + ':' + filesOfBatch(files, w.batch_id).length).join(',');
-if (target.__sig === sig) return;
-target.__sig = sig;
-target.replaceChildren();
-if (!works.length) {
-target.append(emptyBox(emptyText || '还没有任何作品，做第一个发布的人吧'));
-return;
-}
-works.forEach((w) => target.append(workCard(w, files, profiles)));
-}
-
-function renderTagbar() {
-const bar = $('#tagbar');
-if (!bar) return;
-bar.replaceChildren();
-bar.append(h('button', {
-class: 'chip' + (state.tagFilter === '' ? ' on' : ''),
-type: 'button',
-onclick: () => { state.tagFilter = ''; refreshWorks(); },
-}, '全部'));
-(state.tags || []).forEach((t) => {
-bar.append(h('button', {
-class: 'chip' + (state.tagFilter === t.name ? ' on' : ''),
-type: 'button',
-onclick: () => { state.tagFilter = state.tagFilter === t.name ? '' : t.name; refreshWorks(); },
-}, '#' + t.name));
-});
-}
-
-function renderTagPicker() {
-const box = $('#tag-picker');
-if (!box) return;
-box.replaceChildren();
-(state.tags || []).forEach((t) => {
-const on = state.workTags.includes(t.name);
-box.append(h('button', {
-class: 'chip pick' + (on ? ' on' : ''),
-type: 'button',
-onclick: () => {
-if (on) state.workTags = state.workTags.filter((x) => x !== t.name);
-else if (state.workTags.length < 6) state.workTags.push(t.name);
-renderTagPicker();
-},
-}, '#' + t.name));
-});
-}
-
-function openWork(w) {
-const view = $('#work-view');
-$('#work-title').textContent = w.title || '（无标题）';
-$('#work-subtitle').textContent = w.subtitle || '';
-$('#work-subtitle').hidden = !w.subtitle;
-const author = w.owner && state.profiles[w.owner] ? state.profiles[w.owner] : { nickname: 'LuDao文学社', avatar_url: '', bio: '' };
-$('#work-author').replaceChildren(
-author.avatar_url ? h('img', { class: 'who-avatar lg', src: author.avatar_url, alt: '' }) : null,
-h('div', {},
-h('div', { class: 'work-who-name' }, author.nickname || 'LuDao文学社'),
-h('div', { class: 'work-who-bio' }, w.shot_at ? '拍摄 / 写作于 ' + fmtShot(w.shot_at) : (author.bio || '')),
-),
-);
-$('#work-body').replaceChildren();
-$('#work-body').hidden = !w.body;
-if (w.body) $('#work-body').append(h('div', { class: 'content' }, w.body));
-$('#work-tags').replaceChildren(...((w.tags || []).map((t) => h('span', { class: 'tag' }, '#' + t))));
-
-// 观看计数：每次打开 +1（本会话内去重）
-if (!state.viewed.has(w.id)) {
-state.viewed.add(w.id);
-w.view_count = (w.view_count || 0) + 1;
-if (!state.demo) DB.rpc('work_viewed', { p_work_id: w.id }).catch(() => {});
-}
-// 清掉上次打开残留的统计条，避免堆叠
-document.querySelectorAll('#work-view .work-stats-bar').forEach((el) => el.remove());
-const liked = state.likedIds.has(w.id);
-const statsBox = h('div', { class: 'work-stats-bar' },
-h('button', { class: 'btn small' + (liked ? ' primary' : ''), type: 'button', onclick: () => toggleLike(w) },
-(liked ? '❤ ' : '♡ ') + (w.like_count || 0)),
-h('span', { class: 'view-note' }, `👁 ${w.view_count || 0} 次观看`),
-);
-if (state.user && w.owner === state.user.id) {
-statsBox.append(h('button', { class: 'btn small ghost', type: 'button', onclick: () => openEdit(w) }, '编辑'));
-}
-$('#work-tags').after(statsBox);
-const attach = $('#work-attach');
-attach.replaceChildren();
-loadWorkComments(w.id);
-const batch = sortBatchFiles(filesOfBatch(state.allFiles, w.batch_id));
-batch.forEach((f) => {
-if (/^image\//.test(f.mime || '')) {
-const url = state.demo && f.url ? f.url : publicUrl(f.path);
-const img = h('img', { src: url, alt: f.name || '图片', loading: 'lazy', decoding: 'async' });
-img.addEventListener('click', () => openLightbox(url));
-attach.append(img);
-} else {
-attach.append(h('div', { class: 'batch-row' },
-h('span', {}, f.name || '文件'),
-h('button', { class: 'btn small', type: 'button', onclick: () => downloadFile(f) }, '下载'),
-));
-}
-});
-view.hidden = false;
-document.body.style.overflow = 'hidden';
-}
-
-let editingId = null;
-let editingBatch = null;
-let editFiles = [];
-
-function openEdit(w) {
-if (!state.user || w.owner !== state.user.id) { toast('只能编辑自己的作品', 'bad'); return; }
-editingId = w.id;
-editingBatch = w.batch_id;
-const f = $('#edit-form');
-f.elements.title.value = w.title || '';
-f.elements.body.value = w.body || '';
-f.elements.tags.value = (w.tags || []).join(' ');
-f.elements.shot_at.value = w.shot_at || '';
-const all = filesOfBatch(state.allFiles || [], w.batch_id);
-editFiles = sortBatchFiles(all).map((x) => ({ ...x }));
-renderEditFiles();
-$('#edit-hint').textContent = '';
-renderEditCollection(w.id);
-$('#edit-sheet').hidden = false;
-document.body.style.overflow = 'hidden';
-}
-
-function renderEditFiles() {
-const box = $('#edit-files');
-if (!box) return;
-box.replaceChildren();
-if (!editFiles.length) { box.replaceChildren(); return; }
-editFiles.forEach((f, i) => {
-const cell = h('div', { class: 'edit-file' },
-h('img', { src: publicUrl(f.path), alt: '', loading: 'lazy' }),
-h('div', { class: 'ops' },
-h('button', { type: 'button', title: '前移', onclick: () => moveEditFile(i, -1) }, '↑'),
-h('button', { type: 'button', title: '后移', onclick: () => moveEditFile(i, 1) }, '↓'),
-h('button', { type: 'button', title: '删除', onclick: () => removeEditFile(i) }, '✕'),
-),
-);
-box.append(cell);
-});
-}
-
-function moveEditFile(i, dir) {
-const j = i + dir;
-if (j < 0 || j >= editFiles.length) return;
-const a = editFiles[i];
-editFiles[i] = editFiles[j];
-editFiles[j] = a;
-renderEditFiles();
-}
-
-async function removeEditFile(i) {
-const f = editFiles[i];
-if (!f) return;
-if (!confirm('删掉这张图片？')) return;
-editFiles.splice(i, 1);
-renderEditFiles();
-try { await DB.deleteFile(f.id); } catch (_) { /* 行删失败也能继续 */ }
-try { await DB.deleteObject('uploads', f.path); } catch (_) { /* 对象删不掉就先留着 */ }
-}
-
-async function addEditFiles(e) {
-const files = Array.from((e.currentTarget.files || []));
-e.currentTarget.value = '';
-if (!files.length) return;
-if (!state.user) { toast('先登录', 'bad'); return; }
-$('#edit-hint').textContent = '正在上传…';
-const start = editFiles.length;
-for (let i = 0; i < files.length; i++) {
-const raw = files[i];
-const ready = await maybeCompress(raw);
-const ext = (ready.type === 'image/png' ? 'png' : 'jpg');
-const obj = uuid() + '.' + ext;
-try {
-await uploadObject(obj, ready, () => {}, 'uploads');
-} catch (err) { $('#edit-hint').textContent = friendlyError(err); return; }
-const thumb = await uploadThumb(obj, ready);
-const row = {
-id: 'tmp-' + Date.now() + '-' + i,
-name: `${start + i + 1}.${ext}`,
-path: obj,
-...(thumb ? { thumb_path: thumb } : {}),
-size: ready.size,
-mime: ready.type || 'image/jpeg',
-};
-editFiles.push(row);
-}
-renderEditFiles();
-$('#edit-hint').textContent = '';
-}
-
-async function renderEditCollection(workId) {
-if (!state.user) return;
-let cols = [];
-let cur = 0;
-try {
-[cols, cur] = await Promise.all([
-DB.collections(state.user.id),
-api(`/rest/v1/collection_items?select=collection_id&kind=eq.work&item_id=eq.${workId}&limit=1`)
-.then((rows) => (rows && rows[0] ? Number(rows[0].collection_id) : 0))
-.catch(() => 0),
-]);
-} catch (_) { cols = []; }
-if (!cols.length && !cur) {
-// 一个合集都没有：给个提示按钮
-let row = document.getElementById('edit-collection-row');
-if (row) row.remove();
-return;
-}
-let row = document.getElementById('edit-collection-row');
-if (!row) {
-row = h('label', { class: 'field', id: 'edit-collection-row' },
-h('span', {}, '所属合集'),
-h('select', { id: 'edit-collection', name: 'collection' }),
-);
-const hintEl = $('#edit-hint');
-if (hintEl && hintEl.parentNode) hintEl.parentNode.insertBefore(row, hintEl);
-}
-const sel = document.getElementById('edit-collection');
-if (!sel) return;
-sel.replaceChildren(h('option', { value: '0' }, '（不加入合集）'));
-cols.forEach((c) => sel.append(h('option', { value: String(c.id) }, c.title)));
-sel.value = [...sel.options].some((o) => o.value === String(cur)) ? String(cur) : '0';
-sel.dataset.workId = String(workId);
-}
-
-async function applyEditCollection(workId) {
-const sel = document.getElementById('edit-collection');
-if (!sel) return;
-const want = Number(sel.value || 0);
-let cur = 0;
-try {
-const rows = await api(`/rest/v1/collection_items?select=collection_id&kind=eq.work&item_id=eq.${workId}&limit=1`);
-cur = rows && rows[0] ? Number(rows[0].collection_id) : 0;
-} catch (_) { cur = 0; }
-if (cur === want) return;
-if (cur) await DB.removeCollectionItem(cur, 'work', workId).catch(() => {});
-if (want) await DB.addCollectionItem(want, 'work', workId).catch(() => {});
-}
-
-function closeEdit() {
-$('#edit-sheet').hidden = true;
-document.body.style.overflow = '';
-}
-
-async function submitEdit(e) {
-e.preventDefault();
-if (!editingId) return;
-const f = e.currentTarget;
-const title = cleanText(f.elements.title.value, 120);
-const body = cleanText(f.elements.body.value, 20000);
-const tags = [...new Set(String(f.elements.tags.value || '').split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean))].slice(0, 6);
-const shotAt = String(f.elements.shot_at.value || '').trim();
-try {
-await DB.updateWork(editingId, { title, body, tags, shot_at: shotAt || null });
-await applyEditCollection(editingId);
-for (let i = 0; i < editFiles.length; i++) {
-const f = editFiles[i];
-const wantName = `${title || '作品'} ${String(i + 1).padStart(2, '0')}.${(f.mime || 'image/jpeg').split('/')[1] || 'jpg'}`;
-if (String(f.id).startsWith('tmp-')) {
-await DB.addFile({
-nickname: state.user.nickname || '匿名',
-description: title,
-name: wantName,
-path: f.path,
-...(f.thumb_path ? { thumb_path: f.thumb_path } : {}),
-size: f.size || 0,
-mime: f.mime || 'image/jpeg',
-batch_id: editingBatch,
-});
-} else if (f.name !== wantName) {
-await DB.renameFile(f.id, wantName).catch(() => {});
-}
-}
-closeEdit();
-closeWork();
-await refreshWorks();
-if (state.route.name === 'profile') await refreshProfile();
-toast('已保存', 'good');
-} catch (err) {
-$('#edit-hint').textContent = friendlyError(err);
-}
-}
-
-async function toggleLike(w) {
-if (!state.user) { toast('点赞需要先登录', 'bad'); openAuth('login'); return; }
-if (state.demo) { toast('演示模式：连上数据库后就能点赞', 'bad'); return; }
-const liked = state.likedIds.has(w.id);
-try {
-if (liked) {
-await DB.removeLike(w.id, state.user.id);
-state.likedIds.delete(w.id);
-w.like_count = Math.max(0, (w.like_count || 1) - 1);
-} else {
-await DB.addLike(w.id, state.user.id);
-state.likedIds.add(w.id);
-w.like_count = (w.like_count || 0) + 1;
-}
-// 更新卡片与详情里的数字
-if (state.route.name === 'works' || state.route.name === 'home') refreshWorks();
-openWork(w);
-} catch (e) { toast(friendlyError(e), 'bad'); }
-}
-
-async function loadWorkComments(workId) {
-const list = $('#work-comment-list');
-const form = $('#work-comment-form');
-if (!list || !form) return;
-form.dataset.workId = String(workId);
-form.elements.body.value = '';
-hint('work-comment-hint', '');
-list.replaceChildren(h('p', { class: 'hint' }, '评论加载中…'));
-try {
-const rows = state.demo ? DEMO.comments || [] : await DB.workComments(workId);
-renderWorkComments(rows);
-} catch (e) {
-list.replaceChildren(h('p', { class: 'hint bad' }, friendlyError(e)));
-}
-}
-
-function renderWorkComments(rows) {
-const list = $('#work-comment-list');
-const cnt = $('#work-comment-count');
-if (cnt) cnt.textContent = rows.length ? '（' + rows.length + '）' : '';
-list.replaceChildren();
-if (!rows.length) {
-list.append(h('p', { class: 'hint' }, '还没有评论，来说第一句。'));
-return;
-}
-rows.forEach((c) => {
-list.append(h('div', { class: 'comment' },
-h('div', { class: 'comment-meta' },
-h('span', { class: 'comment-name' }, c.nickname || '匿名'),
-h('span', { title: fmtAbs(c.created_at) }, fmtRel(c.created_at)),
-),
-h('div', { class: 'comment-body' }, c.body || ''),
-));
-});
-}
-
-async function submitWorkComment(e) {
-e.preventDefault();
-const form = e.currentTarget;
-const workId = Number(form.dataset.workId || 0);
-if (!workId) return;
-const body = cleanText(form.elements.body.value, 2000);
-const nickname = state.user ? state.user.nickname : nickValue(form.elements.nickname);
-if (!body) return hint('work-comment-hint', '写点什么再发吧', 'bad');
-if (!nickname) return hint('work-comment-hint', '先留个昵称，或者登录', 'bad');
-if (state.demo) return hint('work-comment-hint', '演示模式不能发评论', 'bad');
-const btn = form.querySelector('button[type="submit"]');
-btn.disabled = true;
-hint('work-comment-hint', '发送中…', '');
-try {
-await DB.addWorkComment({ work_id: workId, nickname, body });
-await loadWorkComments(workId);
-hint('work-comment-hint', '已发送', 'good');
-} catch (err) {
-hint('work-comment-hint', friendlyError(err), 'bad');
-} finally {
-btn.disabled = false;
-}
-}
-
-function closeWork() {
-const view = $('#work-view');
-if (!view || view.hidden) return;
-view.hidden = true;
-document.body.style.overflow = '';
-}
-
-function renderProfile(prof) {
-const head = $('#profile-head');
-const list = $('#profile-works');
-head.replaceChildren();
-list.replaceChildren();
-
-const isMe = state.route.nick === 'me';
-if (!prof) {
-head.append(emptyBox(isMe ? '还没登录。点右上角「登录」，就能有自己的主页。' : '没有找到这个名字的作者，会不会记错了？'));
-const cb = $('#profile-collections');
-if (cb) cb.hidden = true;
-return;
-}
-renderProfileCollections(prof.id);
-
-head.append(h('div', { class: 'profile-card card' },
-h('div', { class: 'profile-row' },
-h('img', { class: 'profile-avatar', src: prof.avatar_url || '', alt: '' }),
-h('div', { class: 'profile-main' },
-h('h1', {}, prof.nickname || ''),
-h('p', { class: 'profile-bio' }, prof.bio || '还没有写个性签名。'),
-h('p', { class: 'sub' }, (state.profileWorks || []).length + ' 篇作品'),
-),
-),
-));
-
-if (isMe && state.user) {
-head.append(h('div', { class: 'card form profile-edit' },
-h('label', { class: 'field' },
-h('span', {}, '个性签名'),
-h('input', { type: 'text', id: 'bio-input', maxlength: 120, placeholder: '写一句关于你的话', value: prof.bio || '' }),
-),
-h('label', { class: 'check' },
-h('input', { type: 'checkbox', id: 'private-likes-input' }),
-' 我喜欢的作品只给自己看',
-),
-h('div', { class: 'row' },
-h('label', { class: 'field' },
-h('span', {}, '头像'),
-h('input', { type: 'file', id: 'avatar-input', accept: 'image/*' }),
-),
-h('div', { class: 'form-foot' },
-h('button', { class: 'btn primary', type: 'button', id: 'profile-save' }, '保存'),
-),
-),
-));
-$('#private-likes-input').checked = !!prof.private_likes;
-$('#profile-save').addEventListener('click', saveProfile);
-$('#avatar-input').addEventListener('change', uploadAvatar);
-}
-
-// 作品 / 喜欢 两个标签
-head.append(h('div', { class: 'profile-tabs' },
-h('button', { class: 'tab' + (state.profileTab === 'works' ? ' on' : ''), type: 'button', onclick: () => setProfileTab('works') }, '作品'),
-h('button', { class: 'tab' + (state.profileTab === 'likes' ? ' on' : ''), type: 'button', onclick: () => setProfileTab('likes') }, '喜欢'),
-));
-
-renderProfileList();
-}
-
-async function setProfileTab(tab) {
-  state.profileTab = tab;
-  if (tab === 'likes' && state.profile) {
-    const rows = state.demo ? DEMO.works : (await DB.rpc('my_liked_works', { p_owner: state.profile.id }) || []);
-    (rows || []).forEach((w) => { w.like_count = (state.likeMap && state.likeMap.get(w.id)) || 0; });
-    state.profileLiked = rows || [];
-  }
-  renderProfile(state.profile);
-}
-
-function renderProfileList() {
-  const list = $('#profile-works');
-  if (!list) return;
-  list.__sig = null; // 清掉防闪烁缓存，保证切换标签后一定重画
-  if (state.profileTab === 'likes') {
-    renderWorks(list, state.profileLiked || [], state.allFiles, state.profiles, '还没有喜欢过任何作品。');
-  } else {
-    renderWorks(list, state.profileWorks || [], state.allFiles, state.profiles, '还没有发表过作品，等你写下第一篇。');
-  }
-}
-
-async function saveProfile() {
-const bio = cleanText($('#bio-input').value, 120);
-const privateLikes = !!$('#private-likes-input').checked;
-try {
-await DB.updateProfile(state.user.id, { bio, private_likes: privateLikes });
-state.user.bio = bio;
-state.user.private_likes = privateLikes;
-saveUser();
-toast('已保存', 'good');
-} catch (e) { toast(friendlyError(e), 'bad'); }
-}
-
-async function uploadAvatar(e) {
-const file = e.currentTarget.files && e.currentTarget.files[0];
-if (!file) return;
-if (!/^image\//.test(file.type || '')) { toast('请选一张图片', 'bad'); return; }
-const ready = await maybeCompress(file);
-const path = state.user.id + '-' + Date.now() + '.jpg'; // 不带 bucket 前缀，uploadObject 会补上
-try {
-await uploadObject(path, ready, () => {}, 'avatars');
-const url = publicUrl2('avatars', path);
-await DB.updateProfile(state.user.id, { avatar_url: url });
-state.user.avatar = url;
-saveUser();
-renderUser();
-toast('头像已更新', 'good');
-refreshProfile();
-} catch (err) { toast(friendlyError(err), 'bad'); }
-}
-
-function renderStats(counts) {
-const box = $('#stats');
-if (!box) return;
-box.replaceChildren();
-const val = (n) => (counts && Number.isFinite(Number(n)) ? String(n) : '—');
-const add = (label, value) => box.append(h('li', {}, h('strong', {}, value), label));
-add('条帖子', val(counts && counts.posts));
-add('个文件', val(counts && counts.files));
-add('已用空间', counts && Number.isFinite(Number(counts.bytes)) ? fmtSize(counts.bytes) : '—');
-}
-
-function renderDetail() {
-const box = $('#post-detail');
-const p = state.post;
-box.replaceChildren();
-if (!p) {
-box.append(emptyBox('这条帖子不存在，或者已经被删掉了。'));
-$('#reply-list').replaceChildren();
-$('#reply-count').textContent = '';
-$('#reply-form').hidden = true;
-return;
-}
-$('#reply-form').hidden = false;
-box.append(
-h('h1', {}, p.title && p.title.trim() ? p.title : '（无标题）'),
-metaRow(postAuthorEl(p, true), h('span', { title: fmtAbs(p.created_at) }, fmtRel(p.created_at))),
-h('div', { class: 'content' }, p.body || ''),
-);
-if (state.adminKey) {
-box.append(h('div', { class: 'admin-bar' },
-h('button', { class: 'btn small danger', type: 'button', onclick: () => adminHide('post', p.id, true) }, '隐藏这条帖子'),
-h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete('post', p.id) }, '删除'),
-));
-}
-
-$('#reply-count').textContent = `(${state.replies.length})`;
-const list = $('#reply-list');
-list.replaceChildren();
-if (!state.replies.length) {
-list.append(emptyBox('还没有回复。'));
-} else {
-state.replies.forEach((r) => {
-const card = h('div', { class: 'card reply' },
-h('div', { class: 'who' }, r.nickname || '匿名'),
-h('div', { class: 'content' }, r.body || ''),
-h('div', { class: 'meta' }, h('span', { title: fmtAbs(r.created_at) }, fmtRel(r.created_at))),
-);
-if (state.adminKey) {
-card.append(h('div', { class: 'admin-bar' },
-h('button', { class: 'btn small danger', type: 'button', onclick: () => adminHide('reply', r.id, true) }, '隐藏'),
-h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete('reply', r.id) }, '删除'),
-));
-}
-list.append(card);
-});
-}
 }
 
 /* ================= 管理 ================= */
@@ -3007,6 +2433,9 @@ const chip = $('#user-chip');
 if (!btn || !chip) return;
 DIAG.user = state.user ? (state.user.nickname || 'yes') : null;
 refreshNotifBadge();
+refreshAdminFlag().then(() => {
+if (state.route && (state.route.name === 'profile' || state.route.name === 'admin')) handleRoute({ scroll: false });
+});
 document.body.classList.toggle('is-user', !!state.user);
 if (state.user) {
 $$('[data-nick]').forEach((input) => { input.value = state.user.nickname || ''; });
@@ -3042,12 +2471,13 @@ if (!parts.length) return { name: 'home' };
 if (parts[0] === 'post' && parts[1]) return { name: 'post', id: parts[1] };
 if (parts[0] === 'u' && parts[1]) return { name: 'profile', nick: parts[1] };
 if (parts[0] === 'me') return { name: 'profile', nick: 'me' };
-if (['community', 'works', 'files', 'search', 'notifications', 'about'].includes(parts[0])) return { name: parts[0] };
+if (parts[0] === 'files') return { name: 'works' }; // 文件页已并入作品
+if (['community', 'works', 'search', 'notifications', 'admin', 'about'].includes(parts[0])) return { name: parts[0] };
 if (parts[0] === 'c' && parts[1]) return { name: 'collection', id: parts[1] };
 return { name: 'home' };
 }
 
-const VIEW_LABEL = { home: '', community: '社区', works: '作品', files: '文件', search: '搜索', collection: '合集', notifications: '消息', profile: '个人主页', about: '关于' };
+const VIEW_LABEL = { home: '', community: '社区', works: '作品', search: '搜索', collection: '合集', notifications: '消息', admin: '用户列表', profile: '个人主页', about: '关于' };
 
 async function fetchWorksData(tag, limit) {
 if (state.demo) return { works: DEMO.works.slice(0, limit), files: DEMO.files, profiles: {} };
@@ -3239,7 +2669,7 @@ if (seq !== state.seq) return Promise.resolve();
 if (r.name === 'home') return refreshHome(seq);
 if (r.name === 'community') return refreshCommunity(seq);
 if (r.name === 'works') return refreshWorks(seq);
-if (r.name === 'files') return refreshFilesView();
+if (r.name === 'admin') return refreshAdminUsers();
 if (r.name === 'search') return refreshSearch();
 if (r.name === 'notifications') return refreshNotifications();
 if (r.name === 'collection') return refreshCollection(r.id);
@@ -3540,6 +2970,552 @@ document.head.append(meta);
 }
 }
 
+
+/* ================= 编辑作品（含图片与合集） ================= */
+let editingId = null;
+let editingBatch = null;
+let editFiles = [];
+
+function openEdit(w) {
+if (!state.user || w.owner !== state.user.id) { toast('只能编辑自己的作品', 'bad'); return; }
+editingId = w.id;
+editingBatch = w.batch_id;
+const f = $('#edit-form');
+f.elements.title.value = w.title || '';
+f.elements.body.value = w.body || '';
+f.elements.tags.value = (w.tags || []).join(' ');
+f.elements.shot_at.value = w.shot_at || '';
+const all = filesOfBatch(state.allFiles || [], w.batch_id);
+editFiles = sortBatchFiles(all).map((x) => ({ ...x }));
+renderEditFiles();
+$('#edit-hint').textContent = '';
+renderEditCollection(w.id);
+$('#edit-sheet').hidden = false;
+document.body.style.overflow = 'hidden';
+}
+
+function closeEdit() {
+$('#edit-sheet').hidden = true;
+document.body.style.overflow = '';
+}
+
+function renderEditFiles() {
+const box = $('#edit-files');
+if (!box) return;
+box.replaceChildren();
+editFiles.forEach((f, i) => {
+box.append(h('div', { class: 'edit-file' },
+h('img', { src: publicUrl(f.thumb_path || f.path), alt: '', loading: 'lazy' }),
+h('div', { class: 'ops' },
+h('button', { type: 'button', title: '前移', onclick: () => moveEditFile(i, -1) }, '↑'),
+h('button', { type: 'button', title: '后移', onclick: () => moveEditFile(i, 1) }, '↓'),
+h('button', { type: 'button', title: '删除', onclick: () => removeEditFile(i) }, '✕'),
+),
+));
+});
+}
+
+function moveEditFile(i, dir) {
+const j = i + dir;
+if (j < 0 || j >= editFiles.length) return;
+const a = editFiles[i];
+editFiles[i] = editFiles[j];
+editFiles[j] = a;
+renderEditFiles();
+}
+
+async function removeEditFile(i) {
+const f = editFiles[i];
+if (!f) return;
+if (!confirm('删掉这张图片？')) return;
+editFiles.splice(i, 1);
+renderEditFiles();
+if (String(f.id).startsWith('tmp-')) return;
+try { await DB.deleteFile(f.id); } catch (_) {}
+try { await DB.deleteObject('uploads', f.path); } catch (_) {}
+if (f.thumb_path) DB.deleteObject('uploads', f.thumb_path).catch(() => {});
+}
+
+async function addEditFiles(e) {
+const files = Array.from((e.currentTarget.files || []));
+e.currentTarget.value = '';
+if (!files.length) return;
+if (!state.user) { toast('先登录', 'bad'); return; }
+$('#edit-hint').textContent = '正在上传…';
+const start = editFiles.length;
+for (let i = 0; i < files.length; i++) {
+const raw = files[i];
+const ready = await maybeCompress(raw);
+const ext = ready.type === 'image/png' ? 'png' : 'jpg';
+const obj = uuid() + '.' + ext;
+try {
+await uploadObject(obj, ready, () => {}, 'uploads');
+} catch (err) { $('#edit-hint').textContent = friendlyError(err); return; }
+const thumb = await uploadThumb(obj, ready);
+editFiles.push({
+id: 'tmp-' + Date.now() + '-' + i,
+name: `${start + i + 1}.${ext}`,
+path: obj,
+...(thumb ? { thumb_path: thumb } : {}),
+size: ready.size,
+mime: ready.type || 'image/jpeg',
+});
+}
+renderEditFiles();
+$('#edit-hint').textContent = '';
+}
+
+async function renderEditCollection(workId) {
+if (!state.user) return;
+let cols = [];
+let cur = 0;
+try {
+[cols, cur] = await Promise.all([
+DB.collections(state.user.id),
+api(`/rest/v1/collection_items?select=collection_id&kind=eq.work&item_id=eq.${workId}&limit=1`)
+.then((rows) => (rows && rows[0] ? Number(rows[0].collection_id) : 0))
+.catch(() => 0),
+]);
+} catch (_) { cols = []; }
+let row = document.getElementById('edit-collection-row');
+if (!cols.length) { if (row) row.remove(); return; }
+if (!row) {
+row = h('label', { class: 'field', id: 'edit-collection-row' },
+h('span', {}, '所属合集'),
+h('select', { id: 'edit-collection', name: 'collection' }),
+);
+const hintEl = $('#edit-hint');
+if (hintEl && hintEl.parentNode) hintEl.parentNode.insertBefore(row, hintEl);
+}
+const sel = document.getElementById('edit-collection');
+if (!sel) return;
+sel.replaceChildren(h('option', { value: '0' }, '（不加入合集）'));
+cols.forEach((c) => sel.append(h('option', { value: String(c.id) }, c.title)));
+sel.value = [...sel.options].some((o) => o.value === String(cur)) ? String(cur) : '0';
+}
+
+async function applyEditCollection(workId) {
+const sel = document.getElementById('edit-collection');
+if (!sel) return;
+const want = Number(sel.value || 0);
+let cur = 0;
+try {
+const rows = await api(`/rest/v1/collection_items?select=collection_id&kind=eq.work&item_id=eq.${workId}&limit=1`);
+cur = rows && rows[0] ? Number(rows[0].collection_id) : 0;
+} catch (_) { cur = 0; }
+if (cur === want) return;
+if (cur) await DB.removeCollectionItem(cur, 'work', workId).catch(() => {});
+if (want) await DB.addCollectionItem(want, 'work', workId).catch(() => {});
+}
+
+async function submitEdit(e) {
+e.preventDefault();
+if (!editingId) return;
+const f = e.currentTarget;
+const title = cleanText(f.elements.title.value, 120);
+const body = cleanText(f.elements.body.value, 20000);
+const tags = [...new Set(String(f.elements.tags.value || '').split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean))].slice(0, 6);
+const shotAt = String(f.elements.shot_at.value || '').trim();
+const btn = f.querySelector('button[type="submit"]');
+if (btn) btn.disabled = true;
+try {
+await DB.updateWork(editingId, { title, body, tags, shot_at: shotAt || null });
+for (let i = 0; i < editFiles.length; i++) {
+const file = editFiles[i];
+const ext = (file.mime || 'image/jpeg').split('/')[1] || 'jpg';
+const wantName = `${title || '作品'} ${String(i + 1).padStart(2, '0')}.${ext}`;
+if (String(file.id).startsWith('tmp-')) {
+await DB.addFile({
+nickname: state.user.nickname || '匿名',
+description: title,
+name: wantName,
+path: file.path,
+...(file.thumb_path ? { thumb_path: file.thumb_path } : {}),
+size: file.size || 0,
+mime: file.mime || 'image/jpeg',
+batch_id: editingBatch,
+});
+} else if (file.name !== wantName) {
+await DB.renameFile(file.id, wantName).catch(() => {});
+}
+}
+await applyEditCollection(editingId);
+closeEdit();
+closeWork();
+await refreshWorks();
+if (state.route.name === 'profile') await refreshProfile();
+toast('已保存', 'good');
+} catch (err) {
+$('#edit-hint').textContent = friendlyError(err);
+} finally {
+if (btn) btn.disabled = false;
+}
+}
+
+/* ===== 从已发布版本恢复的模块 ===== */
+function renderWorks(target, works, files, profiles, emptyText) {
+const sig = 'w|' + (state.adminKey ? 'A' : '') + '|' + (emptyText || '') + '|'
++ works.map((w) => w.id + ':' + filesOfBatch(files, w.batch_id).length).join(',');
+if (target.__sig === sig) return;
+target.__sig = sig;
+target.replaceChildren();
+if (!works.length) {
+target.append(emptyBox(emptyText || '还没有任何作品，做第一个发布的人吧'));
+return;
+}
+works.forEach((w) => target.append(workCard(w, files, profiles)));
+}
+
+function renderTagbar() {
+const bar = $('#tagbar');
+if (!bar) return;
+bar.replaceChildren();
+bar.append(h('button', {
+class: 'chip' + (state.tagFilter === '' ? ' on' : ''),
+type: 'button',
+onclick: () => { state.tagFilter = ''; refreshWorks(); },
+}, '全部'));
+(state.tags || []).forEach((t) => {
+bar.append(h('button', {
+class: 'chip' + (state.tagFilter === t.name ? ' on' : ''),
+type: 'button',
+onclick: () => { state.tagFilter = state.tagFilter === t.name ? '' : t.name; refreshWorks(); },
+}, '#' + t.name));
+});
+}
+
+function renderTagPicker() {
+const box = $('#tag-picker');
+if (!box) return;
+box.replaceChildren();
+(state.tags || []).forEach((t) => {
+const on = state.workTags.includes(t.name);
+box.append(h('button', {
+class: 'chip pick' + (on ? ' on' : ''),
+type: 'button',
+onclick: () => {
+if (on) state.workTags = state.workTags.filter((x) => x !== t.name);
+else if (state.workTags.length < 6) state.workTags.push(t.name);
+renderTagPicker();
+},
+}, '#' + t.name));
+});
+}
+
+function openWork(w) {
+const view = $('#work-view');
+$('#work-title').textContent = w.title || '（无标题）';
+$('#work-subtitle').textContent = w.subtitle || '';
+$('#work-subtitle').hidden = !w.subtitle;
+const author = w.owner && state.profiles[w.owner] ? state.profiles[w.owner] : { nickname: 'LuDao文学社', avatar_url: '', bio: '' };
+$('#work-author').replaceChildren(
+author.avatar_url ? h('img', { class: 'who-avatar lg', src: author.avatar_url, alt: '' }) : null,
+h('div', {},
+h('div', { class: 'work-who-name' }, author.nickname || 'LuDao文学社'),
+h('div', { class: 'work-who-bio' }, w.shot_at ? '拍摄 / 写作于 ' + fmtShot(w.shot_at) : (author.bio || '')),
+),
+);
+$('#work-body').replaceChildren();
+$('#work-body').hidden = !w.body;
+if (w.body) $('#work-body').append(h('div', { class: 'content' }, w.body));
+$('#work-tags').replaceChildren(...((w.tags || []).map((t) => h('span', { class: 'tag' }, '#' + t))));
+
+// 观看计数：每次打开 +1（本会话内去重）
+if (!state.viewed.has(w.id)) {
+state.viewed.add(w.id);
+w.view_count = (w.view_count || 0) + 1;
+if (!state.demo) DB.rpc('work_viewed', { p_work_id: w.id }).catch(() => {});
+}
+// 清掉上次打开残留的统计条，避免堆叠
+document.querySelectorAll('#work-view .work-stats-bar').forEach((el) => el.remove());
+const liked = state.likedIds.has(w.id);
+const statsBox = h('div', { class: 'work-stats-bar' },
+h('button', { class: 'btn small' + (liked ? ' primary' : ''), type: 'button', onclick: () => toggleLike(w) },
+(liked ? '❤ ' : '♡ ') + (w.like_count || 0)),
+h('span', { class: 'view-note' }, `👁 ${w.view_count || 0} 次观看`),
+);
+if (state.user && w.owner === state.user.id) {
+statsBox.append(h('button', { class: 'btn small ghost', type: 'button', onclick: () => openEdit(w) }, '编辑'));
+}
+$('#work-tags').after(statsBox);
+const attach = $('#work-attach');
+attach.replaceChildren();
+loadWorkComments(w.id);
+const batch = sortBatchFiles(filesOfBatch(state.allFiles, w.batch_id));
+batch.forEach((f) => {
+if (/^image\//.test(f.mime || '')) {
+const url = state.demo && f.url ? f.url : publicUrl(f.path);
+const img = h('img', { src: url, alt: f.name || '图片', loading: 'lazy', decoding: 'async' });
+img.addEventListener('click', () => openLightbox(url));
+attach.append(img);
+} else {
+attach.append(h('div', { class: 'batch-row' },
+h('span', {}, f.name || '文件'),
+h('button', { class: 'btn small', type: 'button', onclick: () => downloadFile(f) }, '下载'),
+));
+}
+});
+view.hidden = false;
+document.body.style.overflow = 'hidden';
+}
+
+async function toggleLike(w) {
+if (!state.user) { toast('点赞需要先登录', 'bad'); openAuth('login'); return; }
+if (state.demo) { toast('演示模式：连上数据库后就能点赞', 'bad'); return; }
+const liked = state.likedIds.has(w.id);
+try {
+if (liked) {
+await DB.removeLike(w.id, state.user.id);
+state.likedIds.delete(w.id);
+w.like_count = Math.max(0, (w.like_count || 1) - 1);
+} else {
+await DB.addLike(w.id, state.user.id);
+state.likedIds.add(w.id);
+w.like_count = (w.like_count || 0) + 1;
+}
+// 更新卡片与详情里的数字
+if (state.route.name === 'works' || state.route.name === 'home') refreshWorks();
+openWork(w);
+} catch (e) { toast(friendlyError(e), 'bad'); }
+}
+
+async function loadWorkComments(workId) {
+const list = $('#work-comment-list');
+const form = $('#work-comment-form');
+if (!list || !form) return;
+form.dataset.workId = String(workId);
+form.elements.body.value = '';
+hint('work-comment-hint', '');
+list.replaceChildren(h('p', { class: 'hint' }, '评论加载中…'));
+try {
+const rows = state.demo ? DEMO.comments || [] : await DB.workComments(workId);
+renderWorkComments(rows);
+} catch (e) {
+list.replaceChildren(h('p', { class: 'hint bad' }, friendlyError(e)));
+}
+}
+
+function renderWorkComments(rows) {
+const list = $('#work-comment-list');
+const cnt = $('#work-comment-count');
+if (cnt) cnt.textContent = rows.length ? '（' + rows.length + '）' : '';
+list.replaceChildren();
+if (!rows.length) {
+list.append(h('p', { class: 'hint' }, '还没有评论，来说第一句。'));
+return;
+}
+rows.forEach((c) => {
+list.append(h('div', { class: 'comment' },
+h('div', { class: 'comment-meta' },
+h('span', { class: 'comment-name' }, c.nickname || '匿名'),
+h('span', { title: fmtAbs(c.created_at) }, fmtRel(c.created_at)),
+),
+h('div', { class: 'comment-body' }, c.body || ''),
+));
+});
+}
+
+async function submitWorkComment(e) {
+e.preventDefault();
+const form = e.currentTarget;
+const workId = Number(form.dataset.workId || 0);
+if (!workId) return;
+const body = cleanText(form.elements.body.value, 2000);
+const nickname = state.user ? state.user.nickname : nickValue(form.elements.nickname);
+if (!body) return hint('work-comment-hint', '写点什么再发吧', 'bad');
+if (!nickname) return hint('work-comment-hint', '先留个昵称，或者登录', 'bad');
+if (state.demo) return hint('work-comment-hint', '演示模式不能发评论', 'bad');
+const btn = form.querySelector('button[type="submit"]');
+btn.disabled = true;
+hint('work-comment-hint', '发送中…', '');
+try {
+await DB.addWorkComment({ work_id: workId, nickname, body });
+await loadWorkComments(workId);
+hint('work-comment-hint', '已发送', 'good');
+} catch (err) {
+hint('work-comment-hint', friendlyError(err), 'bad');
+} finally {
+btn.disabled = false;
+}
+}
+
+function closeWork() {
+const view = $('#work-view');
+if (!view || view.hidden) return;
+view.hidden = true;
+document.body.style.overflow = '';
+}
+
+function renderProfile(prof) {
+const head = $('#profile-head');
+const list = $('#profile-works');
+head.replaceChildren();
+list.replaceChildren();
+
+const isMe = state.route.nick === 'me';
+if (!prof) {
+head.append(emptyBox(isMe ? '还没登录。点右上角「登录」，就能有自己的主页。' : '没有找到这个名字的作者，会不会记错了？'));
+const cb = $('#profile-collections');
+if (cb) cb.hidden = true;
+return;
+}
+renderProfileExtra(prof, isMe);
+renderProfileCollections(prof.id);
+
+head.append(h('div', { class: 'profile-card card' },
+h('div', { class: 'profile-row' },
+h('img', { class: 'profile-avatar', src: prof.avatar_url || '', alt: '' }),
+h('div', { class: 'profile-main' },
+h('h1', {}, prof.nickname || ''),
+h('p', { class: 'profile-bio' }, prof.bio || '还没有写个性签名。'),
+h('p', { class: 'sub' }, (state.profileWorks || []).length + ' 篇作品'),
+),
+),
+));
+
+if (isMe && state.user) {
+head.append(h('div', { class: 'card form profile-edit' },
+h('label', { class: 'field' },
+h('span', {}, '个性签名'),
+h('input', { type: 'text', id: 'bio-input', maxlength: 120, placeholder: '写一句关于你的话', value: prof.bio || '' }),
+),
+h('label', { class: 'check' },
+h('input', { type: 'checkbox', id: 'private-likes-input' }),
+' 我喜欢的作品只给自己看',
+),
+h('div', { class: 'row' },
+h('label', { class: 'field' },
+h('span', {}, '头像'),
+h('input', { type: 'file', id: 'avatar-input', accept: 'image/*' }),
+),
+h('div', { class: 'form-foot' },
+h('button', { class: 'btn primary', type: 'button', id: 'profile-save' }, '保存'),
+),
+),
+));
+$('#private-likes-input').checked = !!prof.private_likes;
+$('#profile-save').addEventListener('click', saveProfile);
+$('#avatar-input').addEventListener('change', uploadAvatar);
+}
+
+// 作品 / 喜欢 两个标签
+head.append(h('div', { class: 'profile-tabs' },
+h('button', { class: 'tab' + (state.profileTab === 'works' ? ' on' : ''), type: 'button', onclick: () => setProfileTab('works') }, '作品'),
+h('button', { class: 'tab' + (state.profileTab === 'likes' ? ' on' : ''), type: 'button', onclick: () => setProfileTab('likes') }, '喜欢'),
+));
+
+renderProfileList();
+}
+
+async function setProfileTab(tab) {
+  state.profileTab = tab;
+  if (tab === 'likes' && state.profile) {
+    const rows = state.demo ? DEMO.works : (await DB.rpc('my_liked_works', { p_owner: state.profile.id }) || []);
+    (rows || []).forEach((w) => { w.like_count = (state.likeMap && state.likeMap.get(w.id)) || 0; });
+    state.profileLiked = rows || [];
+  }
+  renderProfile(state.profile);
+}
+
+function renderProfileList() {
+  const list = $('#profile-works');
+  if (!list) return;
+  list.__sig = null; // 清掉防闪烁缓存，保证切换标签后一定重画
+  if (state.profileTab === 'likes') {
+    renderWorks(list, state.profileLiked || [], state.allFiles, state.profiles, '还没有喜欢过任何作品。');
+  } else {
+    renderWorks(list, state.profileWorks || [], state.allFiles, state.profiles, '还没有发表过作品，等你写下第一篇。');
+  }
+}
+
+async function saveProfile() {
+const bio = cleanText($('#bio-input').value, 120);
+const privateLikes = !!$('#private-likes-input').checked;
+try {
+await DB.updateProfile(state.user.id, { bio, private_likes: privateLikes });
+state.user.bio = bio;
+state.user.private_likes = privateLikes;
+saveUser();
+toast('已保存', 'good');
+} catch (e) { toast(friendlyError(e), 'bad'); }
+}
+
+async function uploadAvatar(e) {
+const file = e.currentTarget.files && e.currentTarget.files[0];
+if (!file) return;
+if (!/^image\//.test(file.type || '')) { toast('请选一张图片', 'bad'); return; }
+const ready = await maybeCompress(file);
+const path = state.user.id + '-' + Date.now() + '.jpg'; // 不带 bucket 前缀，uploadObject 会补上
+try {
+await uploadObject(path, ready, () => {}, 'avatars');
+const url = publicUrl2('avatars', path);
+await DB.updateProfile(state.user.id, { avatar_url: url });
+state.user.avatar = url;
+saveUser();
+renderUser();
+toast('头像已更新', 'good');
+refreshProfile();
+} catch (err) { toast(friendlyError(err), 'bad'); }
+}
+
+function renderStats(counts) {
+const box = $('#stats');
+if (!box) return;
+box.replaceChildren();
+const val = (n) => (counts && Number.isFinite(Number(n)) ? String(n) : '—');
+const add = (label, value) => box.append(h('li', {}, h('strong', {}, value), label));
+add('条帖子', val(counts && counts.posts));
+add('个文件', val(counts && counts.files));
+add('已用空间', counts && Number.isFinite(Number(counts.bytes)) ? fmtSize(counts.bytes) : '—');
+}
+
+function renderDetail() {
+const box = $('#post-detail');
+const p = state.post;
+box.replaceChildren();
+if (!p) {
+box.append(emptyBox('这条帖子不存在，或者已经被删掉了。'));
+$('#reply-list').replaceChildren();
+$('#reply-count').textContent = '';
+$('#reply-form').hidden = true;
+return;
+}
+$('#reply-form').hidden = false;
+box.append(
+h('h1', {}, p.title && p.title.trim() ? p.title : '（无标题）'),
+metaRow(postAuthorEl(p, true), h('span', { title: fmtAbs(p.created_at) }, fmtRel(p.created_at))),
+h('div', { class: 'content' }, p.body || ''),
+);
+if (state.adminKey) {
+box.append(h('div', { class: 'admin-bar' },
+h('button', { class: 'btn small danger', type: 'button', onclick: () => adminHide('post', p.id, true) }, '隐藏这条帖子'),
+h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete('post', p.id) }, '删除'),
+));
+}
+
+$('#reply-count').textContent = `(${state.replies.length})`;
+const list = $('#reply-list');
+list.replaceChildren();
+if (!state.replies.length) {
+list.append(emptyBox('还没有回复。'));
+} else {
+state.replies.forEach((r) => {
+const card = h('div', { class: 'card reply' },
+h('div', { class: 'who' }, r.nickname || '匿名'),
+h('div', { class: 'content' }, r.body || ''),
+h('div', { class: 'meta' }, h('span', { title: fmtAbs(r.created_at) }, fmtRel(r.created_at))),
+);
+if (state.adminKey) {
+card.append(h('div', { class: 'admin-bar' },
+h('button', { class: 'btn small danger', type: 'button', onclick: () => adminHide('reply', r.id, true) }, '隐藏'),
+h('button', { class: 'btn small danger', type: 'button', onclick: () => adminDelete('reply', r.id) }, '删除'),
+));
+}
+list.append(card);
+});
+}
+}
+
 function bindEvents() {
 DIAG.events = true;
 window.addEventListener('hashchange', () => handleRoute());
@@ -3567,24 +3543,8 @@ if (location.hash === '#/search') refreshSearch();
 else location.hash = '#/search';
 });
 
-// 文件页
-const fdrop = $('#fdrop');
-const finput = $('#finput');
-const takeFiles = (list) => {
-const incoming = Array.from(list || []);
-if (!incoming.length) return;
-fileQueue = fileQueue.concat(incoming);
-renderFileQueue();
-hint('file-hint', '');
-};
-if (fdrop && finput) {
-fdrop.addEventListener('dragover', (e) => { e.preventDefault(); fdrop.classList.add('over'); });
-fdrop.addEventListener('dragleave', () => fdrop.classList.remove('over'));
-fdrop.addEventListener('drop', (e) => { e.preventDefault(); fdrop.classList.remove('over'); takeFiles(e.dataTransfer.files); });
-finput.addEventListener('change', () => { takeFiles(finput.files); finput.value = ''; });
-const ff = $('#file-form');
-if (ff) ff.addEventListener('submit', submitFileForm);
-}
+// 上传入口已并入作品
+
 
 $$('[data-refresh]').forEach((btn) => {
 btn.addEventListener('click', async () => {
