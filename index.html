@@ -891,9 +891,9 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
   <!-- ========== 首页 ========== -->
   <section id="view-home" class="view">
     <div class="hero">
-      <p class="eyebrow">欢迎来到</p>
+      <p class="eyebrow">欢迎</p>
       <h1>LuDao文学社</h1>
-      <p class="lede">一个存放文字与照片的地方。可以发帖、传照片，也可以只是看看。</p>
+      <p class="lede">文字与影像。</p>
       <div class="hero-actions">
         <a class="btn primary" href="#/works">发布作品</a>
         <a class="btn" href="#/community">去社区聊聊</a>
@@ -922,7 +922,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
       <h1>社区</h1>
       <button class="btn ghost small" type="button" data-refresh="posts">刷新</button>
     </div>
-    <p class="page-lede">想到什么就发一条，别人可以回复。内容会保存在云端，手机和电脑都能看。</p>
+    <p class="page-lede">随便写。</p>
 
     <form id="post-form" class="card form" autocomplete="off">
       <div class="row">
@@ -988,7 +988,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
       <h1>作品</h1>
       <button class="btn ghost small" type="button" data-refresh="works">刷新</button>
     </div>
-    <p class="page-lede">文字、照片、视频、文件……每个人都能在这里留下点什么。</p>
+    <p class="page-lede">图、文、视频、文件都行。</p>
 
     <div class="tagbar" id="tagbar"></div>
 
@@ -1013,8 +1013,8 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
       <label class="drop" id="drop">
         <input type="file" id="file-input" multiple hidden>
         <span class="drop-icon" aria-hidden="true">＋</span>
-        <span class="drop-text">点击选择图片、视频或文件，可多选</span>
-        <span class="drop-sub">什么都不选，就是纯文字作品 · 单个不超过 <span data-max-mb>25</span> MB</span>
+        <span class="drop-text">选文件，可多选</span>
+        <span class="drop-sub">不选就是纯文字 · 单个 ≤ <span data-max-mb>25</span> MB</span>
       </label>
       <div id="upload-progress" class="progress" hidden>
         <div class="progress-track"><div class="progress-bar"></div></div>
@@ -1047,7 +1047,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
   <section id="view-admin" class="view" hidden>
     <div class="view-head">
       <h2>用户列表</h2>
-      <p class="page-lede">只有管理员能看到这一页。</p>
+      <p class="page-lede">仅管理员可见。</p>
     </div>
     <div id="admin-users" class="stack"></div>
   </section>
@@ -1056,7 +1056,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
   <section id="view-notifications" class="view" hidden>
     <div class="view-head">
       <h2>消息</h2>
-      <p class="page-lede">别人给你的作品点赞、评论，或回复你的帖子，都会出现在这里。</p>
+      <p class="page-lede">赞、评论、回复。</p>
     </div>
     <div id="notif-list" class="stack"></div>
   </section>
@@ -1065,7 +1065,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
   <section id="view-search" class="view" hidden>
     <div class="view-head">
       <h2>搜索</h2>
-      <p class="page-lede">在作品和帖子的标题、正文、标签、作者里找。</p>
+      <p class="page-lede">标题、正文、作者。</p>
     </div>
     <form id="search-form" class="form card" autocomplete="off" novalidate>
       <label class="field">
@@ -1087,28 +1087,24 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
   <section id="view-about" class="view" hidden>
     <h1>关于</h1>
     <div class="card prose">
-      <h2>这是什么地方</h2>
-      <p>这是一个属于我们自己的小站。用来放想长期留下来的东西：说明、照片、资料；也用来聊几句。</p>
+      <h2>这里</h2>
+      <p>放作品、写点东西的地方。</p>
       <h2>怎么用</h2>
       <ul>
-        <li><strong>看内容</strong>：随便点，不需要注册、不需要登录。</li>
-        <li><strong>发帖</strong>：在「社区」填昵称和内容就能发，别人可以回复。</li>
-        <li><strong>传文件</strong>：在「文件」里选好文件点上传，别人马上就能下载。</li>
-        <li><strong>删掉发错的东西</strong>：点页面最下面的「管理」，输入管理密码后可以隐藏或删除。</li>
+        <li>看：不用登录。</li>
+        <li>发作品：登录后在「作品」里发，图文、视频、文件都行。</li>
+        <li>聊：在「社区」发帖，匿名也行，别人可以回。</li>
+        <li>管理：页面底部「管理」，输入密码可隐藏或删除。</li>
       </ul>
-      <h2>要注意</h2>
-      <p>这里是公开的，任何拿到网址的人都能看到你上传的内容。请不要上传身份证、银行卡、密码这类敏感信息；文件会被公开下载。</p>
-    </div>
-    <div class="card prose">
-      <h2>联系</h2>
-      <p>有问题或建议，去「社区」发一条就行。（这里可以改成你的联系方式。）</p>
+      <h2>注意</h2>
+      <p>公开的，拿到网址就能看。别传身份证、银行卡、密码这类。</p>
     </div>
   </section>
 
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 数据存在云端，随时可访问 · <span class="build">202612051157</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612051200</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1219,7 +1215,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612051157',
+  build: '202612051200',
   events: false,
   tags: -1,
   user: null,
@@ -1948,7 +1944,7 @@ if (target.__sig === sig) return;
 target.__sig = sig;
 target.replaceChildren();
 if (!posts.length) {
-target.append(emptyBox(emptyText || '还没有人发帖。来当第一个吧 👋'));
+target.append(emptyBox(emptyText || '还没有帖子。'));
 return;
 }
 posts.forEach((p) => target.append(postCard(p)));
@@ -1959,7 +1955,7 @@ async function refreshAdminUsers() {
 const box = $('#admin-users');
 if (!box) return;
 await refreshAdminFlag();
-if (!state.isAdmin) { box.replaceChildren(emptyBox('只有管理员能看这一页。')); return; }
+if (!state.isAdmin) { box.replaceChildren(emptyBox('仅管理员可见。')); return; }
 box.replaceChildren(h('p', { class: 'hint' }, '加载中…'));
 try {
 const users = await DB.adminUsers();
@@ -1988,14 +1984,14 @@ async function refreshNotifications() {
 const box = $('#notif-list');
 if (!box) return;
 if (!state.user) {
-box.replaceChildren(emptyBox('登录后可以看消息：别人给你的作品点赞、评论，或回复你的帖子。'));
+box.replaceChildren(emptyBox('登录后看消息。'));
 return;
 }
 box.replaceChildren(h('p', { class: 'hint' }, '加载中…'));
 try {
 const rows = await DB.notifications(50);
 box.replaceChildren();
-if (!rows.length) { box.append(emptyBox('还没有消息。')); return; }
+if (!rows.length) { box.append(emptyBox('没有消息。')); return; }
 rows.forEach((n) => {
 const icon = n.kind === 'like' ? '❤️' : n.kind === 'comment' ? '💬' : '↩️';
 const text = n.kind === 'like' ? `${n.actor || '有人'} 赞了你的作品` : `${n.actor || '匿名'}：${n.preview || ''}`;
@@ -2049,7 +2045,7 @@ const form = $('#search-form');
 if (!box) return;
 const q = (state.searchQ || '').trim();
 if (form && form.elements.q.value !== q) form.elements.q.value = q;
-if (!q) { box.replaceChildren(emptyBox('输入关键词，回车搜索')); return; }
+if (!q) { box.replaceChildren(emptyBox('输入关键词。')); return; }
 box.replaceChildren(h('p', { class: 'hint' }, '搜索中…'));
 try {
 const [works, posts] = await Promise.all([DB.searchWorks(q), DB.searchPosts(q)]);
@@ -2069,7 +2065,7 @@ const stack = h('div', { class: 'stack' });
 posts.forEach((p) => stack.append(postCard(p)));
 parts.push(stack);
 }
-box.replaceChildren(...(parts.length ? parts : [emptyBox(`没有找到「${q}」`)]));
+box.replaceChildren(...(parts.length ? parts : [emptyBox('没有结果')]));
 } catch (e) {
 box.replaceChildren(h('p', { class: 'hint bad' }, friendlyError(e)));
 }
@@ -2119,7 +2115,7 @@ box.append(h('h3', { class: 'search-h' }, '合集'));
 let cols = [];
 try { cols = state.demo ? [] : await DB.collections(ownerId); } catch (_) { cols = []; }
 if (!cols.length) {
-box.append(h('p', { class: 'hint' }, isMine ? '还没有合集。建一个，把作品按系列收起来，找起来方便。' : '还没有合集。'));
+box.append(h('p', { class: 'hint' }, isMine ? '还没有合集。' : '还没有合集。'));
 } else {
 const row = h('div', { class: 'collections' });
 cols.forEach((c) => row.append(h('a', { class: 'collection-chip', href: '#/c/' + c.id }, '📚 ' + c.title)));
@@ -2170,7 +2166,7 @@ if (!state.allFiles && works.length) state.allFiles = await DB.allFiles().catch(
 const stack = h('div', { class: 'stack' });
 works.forEach((w) => stack.append(workCard(w, state.allFiles || [], state.profiles || {})));
 posts.forEach((p) => stack.append(postCard(p)));
-items.append(...(rows.length ? [stack] : [emptyBox('这个合集还是空的')]));
+items.append(...(rows.length ? [stack] : [emptyBox('空合集')]));
 }
 
 /* ================= 管理 ================= */
@@ -2430,10 +2426,10 @@ try {
 if (state.authMode === 'register') {
 await doAuthRegister(account, password, form.elements.email.value || '');
 await doAuthLogin(account, password);
-toast('注册成功，去写第一篇作品吧', 'good');
+toast('注册好了', 'good');
 } else {
 await doAuthLogin(account, password);
-toast('欢迎回来，继续写吧', 'good');
+toast('已登录', 'good');
 }
 closeAuth();
 } catch (err) {
@@ -2529,8 +2525,8 @@ state.works = wd.works;
 state.allFiles = wd.files;
 state.profiles = wd.profiles;
 state.posts = posts;
-renderWorks($('#home-files'), wd.works, wd.files, wd.profiles, '还没有人发布作品');
-renderPosts($('#home-posts'), posts, '还没有人发帖');
+renderWorks($('#home-files'), wd.works, wd.files, wd.profiles, '还没有作品');
+renderPosts($('#home-posts'), posts, '还没有帖子');
 if (state.demo) {
 renderStats(demoCounts());
 return;
@@ -2868,7 +2864,7 @@ const custom = cleanText($('#tag-custom').value, 12);
 if (custom && !tags.includes(custom)) tags.push(custom);
 
 if (!title && !body && !pendingFiles.length) {
-hint('upload-hint', '写点什么，或者选个文件', 'bad');
+hint('upload-hint', '写点字或选个文件', 'bad');
 return;
 }
 
@@ -3397,7 +3393,7 @@ const form = $('#work-comment-form');
 form.dataset.parentId = c.id;
 form.elements.body.placeholder = '回复 @' + (c.nickname || '匿名') + '：';
 form.elements.body.focus();
-hint('work-comment-hint', '正在回复 ' + (c.nickname || '匿名') + '，发送前可以点「取消回复」', '');
+hint('work-comment-hint', '回复 @' + (c.nickname || '匿名'), '');
 },
 }, '回复'),
 ),
@@ -3418,7 +3414,7 @@ const workId = Number(form.dataset.workId || 0);
 if (!workId) return;
 const body = cleanText(form.elements.body.value, 2000);
 const nickname = state.user ? state.user.nickname : nickValue(form.elements.nickname);
-if (!body) return hint('work-comment-hint', '写点什么再发吧', 'bad');
+if (!body) return hint('work-comment-hint', '写点什么', 'bad');
 if (!nickname) return hint('work-comment-hint', '先留个昵称，或者登录', 'bad');
 if (state.demo) return hint('work-comment-hint', '演示模式不能发评论', 'bad');
 const btn = form.querySelector('button[type="submit"]');
@@ -3453,7 +3449,7 @@ list.replaceChildren();
 
 const isMe = state.route.nick === 'me';
 if (!prof) {
-head.append(emptyBox(isMe ? '还没登录。点右上角「登录」，就能有自己的主页。' : '没有找到这个名字的作者，会不会记错了？'));
+head.append(emptyBox(isMe ? '还没登录。' : '没有这个作者。'));
 const cb = $('#profile-collections');
 if (cb) cb.hidden = true;
 return;
