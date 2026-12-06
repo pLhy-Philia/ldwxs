@@ -1134,7 +1134,7 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612060059</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612061626</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
 </footer>
 
@@ -1249,7 +1249,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612060059',
+  build: '202612061626',
   events: false,
   tags: -1,
   user: null,
@@ -1650,9 +1650,15 @@ return api(`/storage/v1/object/${bucket}/${String(path).split('/').map(encodeURI
 method: 'DELETE',
 });
 },
-async searchWorks(q, limit = 30) {
+async searchWorks(q, ownerIds, limit = 30) {
 const p = encodeURIComponent(`*${q}*`);
-return api(`/rest/v1/works?select=*&is_hidden=eq.false&or=(title.ilike.${p},body.ilike.${p})&order=sort_at.desc&limit=${limit}`);
+const parts = [`title.ilike.${p}`, `body.ilike.${p}`, `tags.cs.{${q.replace(/[,(){}]/g, '')}}`];
+if (ownerIds && ownerIds.length) parts.push(`owner.in.(${ownerIds.join(',')})`);
+return api(`/rest/v1/works?select=*&is_hidden=eq.false&or=(${parts.join(',')})&order=sort_at.desc&limit=${limit}`);
+},
+async profilesByNicknameLike(q, limit = 20) {
+const p = encodeURIComponent(`*${q}*`);
+return api(`/rest/v1/profiles?select=id,nickname&nickname=ilike.${p}&limit=${limit}`);
 },
 async postsByOwner(ownerId, nick, limit = 50) {
 const or = `or=(owner.eq.${encodeURIComponent(ownerId)},nickname.eq.${encodeURIComponent(nick || '')})`;
@@ -2366,7 +2372,9 @@ if (form && form.elements.q.value !== q) form.elements.q.value = q;
 if (!q) { box.replaceChildren(emptyBox('输入关键词。')); return; }
 box.replaceChildren(h('p', { class: 'hint' }, '搜索中…'));
 try {
-const [works, posts] = await Promise.all([DB.searchWorks(q), DB.searchPosts(q)]);
+const ownersByNick = await DB.profilesByNicknameLike(q).catch(() => []);
+const ownerIds = (ownersByNick || []).map((x) => x.id);
+const [works, posts] = await Promise.all([DB.searchWorks(q, ownerIds), DB.searchPosts(q)]);
 if (!state.allFiles) state.allFiles = await DB.allFiles().catch(() => []);
 const parts = [];
 if (works.length) {
