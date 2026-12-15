@@ -60,12 +60,15 @@ function naturalName(a, b) {
 }
 
 async function fetchData() {
-  const [works, files, profiles, posts, replies] = await Promise.all([
-    api('works?select=id,title,body,tags,shot_at,created_at,owner,batch_id,view_count&is_hidden=eq.false&order=sort_at.desc&limit=300'),
+  const [works, files, profiles, posts, replies, workComments, likes, commentLikes] = await Promise.all([
+    api('works?select=id,title,body,tags,shot_at,created_at,owner,batch_id,view_count,sort_at&is_hidden=eq.false&order=sort_at.desc,id.desc&limit=300'),
     api('files?select=id,name,path,thumb_path,mime,size,batch_id,created_at&is_hidden=eq.false&order=created_at.asc&limit=1500'),
     api('profiles?select=id,nickname,bio,avatar_url&limit=300'),
     api('posts?select=id,title,body,nickname,owner,created_at&is_hidden=eq.false&order=created_at.desc&limit=60'),
     api('replies?select=id,post_id,nickname,body,created_at&is_hidden=eq.false&order=created_at.asc&limit=2000').catch(() => []),
+    api('work_comments?select=id,work_id,nickname,body,parent_id,created_at&is_hidden=eq.false&order=created_at.asc&limit=5000').catch(() => []),
+    api('likes?select=work_id,user_id&limit=5000').catch(() => []),
+    api('comment_likes?select=kind,comment_id,user_id&limit=5000').catch(() => []),
   ]);
   const filesByBatch = {};
   files.forEach((f) => { (filesByBatch[f.batch_id] = filesByBatch[f.batch_id] || []).push(f); });
@@ -75,6 +78,28 @@ async function fetchData() {
   const profById = {}; profiles.forEach((p) => { profById[p.id] = p; });
   const repliesByPost = {};
   (replies || []).forEach((r) => { (repliesByPost[r.post_id] = repliesByPost[r.post_id] || []).push(r); });
+  // 作品评论 / 点赞 / 评论点赞（墙上的互动牌和查看器的侧栏共用）
+  const workCommentsByWork = {};
+  (workComments || []).forEach((c) => {
+    const k = String(c.work_id);
+    (workCommentsByWork[k] = workCommentsByWork[k] || []).push(c);
+  });
+  const likeCountByWork = new Map();
+  const likedWorkIds = new Set();
+  (likes || []).forEach((l) => {
+    const k = String(l.work_id);
+    likeCountByWork.set(k, (likeCountByWork.get(k) || 0) + 1);
+    if (USER && USER.id && String(l.user_id) === String(USER.id)) likedWorkIds.add(k);
+  });
+  const commentLikeStats = new Map();
+  (commentLikes || []).forEach((l) => {
+    if (l.kind !== 'work_comment') return;
+    const k = String(l.comment_id);
+    const st = commentLikeStats.get(k) || { likes: 0, mine: false };
+    st.likes += 1;
+    if (USER && USER.id && String(l.user_id) === String(USER.id)) st.mine = true;
+    commentLikeStats.set(k, st);
+  });
   const isImg = (f) => /^image\//.test(f.mime || '') || /\.(jpe?g|png|webp|a?gif|avif)$/i.test(f.name || '');
   const exhibition = works.find((w) => /我们的摄影展/.test(w.title || ''));
   const philia = profiles.find((p) => p.nickname === 'Philia');
@@ -86,7 +111,7 @@ async function fetchData() {
     (authorWorks[key] = authorWorks[key] || []).push(w);
   });
   const fileByIdFor = (w) => (filesByBatch[w && w.batch_id] || []).filter(isImg);
-  return { works, files, profiles, posts, replies: replies || [], repliesByPost, filesByBatch, fileById, profById, isImg, exhibition, philiaId, authorWorks, fileByIdFor };
+  return { works, files, profiles, posts, replies: replies || [], repliesByPost, filesByBatch, fileById, profById, isImg, exhibition, philiaId, authorWorks, fileByIdFor, workCommentsByWork, likeCountByWork, likedWorkIds, commentLikeStats };
 }
 
 /* 一个作品里的图片：按文件名自然顺序（把 01、02、03 排对） */
@@ -116,13 +141,21 @@ function exhibitionImages(work, data) {
 /* 原版 Philia 展厅按四个主题分区；这里沿用它的顺序，让成组的作品挨在一起 */
 const PHILIA_ZONE_ORDER = [16, 17, 44, 18, 19, 28, 26, 29, 30, 27, 21, 22, 23, 33, 20, 24, 25, 31, 32, 36, 37];
 function orderedAuthorWorks(ownerId, works, data) {
-  if (!ownerId || ownerId !== data.philiaId) return works;
-  const idx = new Map(PHILIA_ZONE_ORDER.map((id, i) => [id, i]));
-  return works.slice().sort((a, b) => {
-    const ia = idx.has(a.id) ? idx.get(a.id) : 9999;
-    const ib = idx.has(b.id) ? idx.get(b.id) : 9999;
-    return ia - ib;
-  });
+  if (ownerId && ownerId === data.philiaId) {
+    const idx = new Map(PHILIA_ZONE_ORDER.map((id, i) => [id, i]));
+    return works.slice().sort((a, b) => {
+      const ia = idx.has(a.id) ? idx.get(a.id) : 9999;
+      const ib = idx.has(b.id) ? idx.get(b.id) : 9999;
+      return ia - ib;
+    });
+  }
+  // 其他作者：沿用站点「最新在前」的顺序（sort_at 相同再按 id 倒序），不按上传顺序打乱
+  if (!ownerId) return works;
+  const t = (w) => {
+    const v = Date.parse(w.sort_at || w.created_at || '');
+    return Number.isFinite(v) ? v : 0;
+  };
+  return works.slice().sort((a, b) => (t(b) - t(a)) || ((b.id || 0) - (a.id || 0)));
 }
 
 function authorNameOf(work, data) {
@@ -153,18 +186,19 @@ try {
   el.textContent = '这个浏览器无法开启 WebGL，三维展厅无法显示。请换用较新版本的 Chrome / Safari。';
   throw e;
 }
-renderer.setClearColor(0x0d0b09, 1);
+renderer.setClearColor(0xdedcd7, 1);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.02;
 
-const TARGET_RATIO = Math.min(window.devicePixelRatio || 1, 2);
+const TARGET_RATIO = Math.min(window.devicePixelRatio || 1, 2.25);
+const MIN_RATIO = Math.min(1.5, TARGET_RATIO);
 let pixelRatio = TARGET_RATIO;
 renderer.setPixelRatio(pixelRatio);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0d0b09);
-scene.fog = new THREE.FogExp2(0x0d0b09, 0.0045);
+scene.background = new THREE.Color(0xdedcd7);
+scene.fog = new THREE.FogExp2(0xdedcd7, 0.0022);
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.12, 420);
 camera.rotation.order = 'YXZ';
 
@@ -183,9 +217,9 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 250));
 /* 环境光照：让墙面/地面带一点暖色反射，画面不再平 */
 function buildEnvironment() {
   const envScene = new THREE.Scene();
-  const box = new THREE.Mesh(new THREE.BoxGeometry(60, 16, 100), new THREE.MeshBasicMaterial({ color: 0xcfc7b8, side: THREE.BackSide }));
+  const box = new THREE.Mesh(new THREE.BoxGeometry(60, 16, 100), new THREE.MeshBasicMaterial({ color: 0xf7f6f2, side: THREE.BackSide }));
   box.position.y = 8; envScene.add(box);
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(60, 100), new THREE.MeshBasicMaterial({ color: 0xfff5e6 }));
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(60, 100), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   ceil.rotation.x = Math.PI / 2; ceil.position.set(0, 15.4, 0); envScene.add(ceil);
   const strip = new THREE.Mesh(new THREE.PlaneGeometry(4, 80), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   strip.rotation.x = Math.PI / 2; strip.position.set(0, 15.2, -6); envScene.add(strip);
@@ -193,19 +227,19 @@ function buildEnvironment() {
   const rt = pmrem.fromScene(envScene, 0.02, 0.1, 200);
   pmrem.dispose();
   scene.environment = rt.texture;
-  scene.environmentIntensity = 0.5;
+  scene.environmentIntensity = 0.46;
 }
 try { buildEnvironment(); } catch (_) { /* 环境贴图失败无妨 */ }
 
-scene.add(new THREE.HemisphereLight(0xfff6ea, 0x7a6f60, 0.9));
-scene.add(new THREE.AmbientLight(0xfff4e6, 0.24));
-const sun = new THREE.DirectionalLight(0xfff0dc, 1.05); sun.position.set(-7, 11, 5); scene.add(sun);
-const fill = new THREE.DirectionalLight(0xffe8d0, 0.38); fill.position.set(6, 9, -32); scene.add(fill);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b2a8, 0.68));
+scene.add(new THREE.AmbientLight(0xffffff, 0.18));
+const sun = new THREE.DirectionalLight(0xfffaf0, 1.12); sun.position.set(-7, 11, 5); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xebf0ff, 0.55); fill.position.set(6, 9, -32); scene.add(fill);
 
 /* ================= 贴图工具 ================= */
 let maxAniso = 1;
 try { maxAniso = renderer.capabilities.getMaxAnisotropy(); } catch (_) { /* 忽略 */ }
-const ANISO = Math.min(8, maxAniso);
+const ANISO = Math.min(16, maxAniso);
 
 function tuneTexture(t, aniso = ANISO) {
   t.colorSpace = THREE.SRGBColorSpace;
@@ -216,54 +250,55 @@ function tuneTexture(t, aniso = ANISO) {
   return t;
 }
 
-/* 作品标题牌：640×640，红条 + 衬线标题 + 日期/标签 */
+/* 作品标题牌：640×640 逻辑尺寸，1.5 倍像素渲染，红条 + 衬线标题 + 日期/标签 */
 function makeLabelTexture(title, sub, caption) {
-  const S = 640;
-  const c = document.createElement('canvas'); c.width = c.height = S;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f4eee1'; ctx.fillRect(0, 0, S, S);
+  const S = 640, K = 1.5;
+  const c = document.createElement('canvas'); c.width = c.height = Math.round(S * K);
+  const ctx = c.getContext('2d'); ctx.scale(K, K);
+  ctx.fillStyle = '#fbfaf7'; ctx.fillRect(0, 0, S, S);
   ctx.fillStyle = '#c8102e'; ctx.fillRect(0, 0, S, 10);
-  ctx.fillStyle = '#221d18'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#141414'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
   const pad = 46, maxW = S - pad * 2;
   const t = String(title || '无题');
-  const size = t.length > 34 ? 42 : t.length > 18 ? 48 : 54;
+  const size = t.length <= 2 ? 150 : t.length <= 4 ? 110 : t.length <= 8 ? 78 : t.length <= 18 ? 60 : t.length <= 34 ? 50 : 46;
   ctx.font = `600 ${size}px "Gallery Serif", "Songti SC", serif`;
   const lineH = Math.round(size * 1.34);
+  const maxTitleLines = t.length <= 8 ? 2 : t.length <= 18 ? 3 : 5;
   let y = 78, lines = 0, line = '';
   const put = (s) => { ctx.fillText(s, pad, y); y += lineH; lines++; };
   outer: for (const ch of t) {
     if (ch === '\n') { put(line); line = ''; }
     else if (ctx.measureText(line + ch).width > maxW) { put(line); line = ch; }
     else line += ch;
-    if (lines >= 5) break outer;
+    if (lines >= maxTitleLines) break outer;
   }
-  if (line && lines < 5) put(line);
+  if (line && lines < maxTitleLines) put(line);
   y += 8;
   ctx.fillStyle = '#c8102e'; ctx.fillRect(pad, y, 48, 3); y += 18;
-  ctx.fillStyle = '#7b7268'; ctx.font = '24px "Noto Sans SC", sans-serif';
+  ctx.fillStyle = '#6c6861'; ctx.font = '26px "Noto Sans SC", sans-serif';
   for (const sl of String(sub || '').split('\n')) {
     let l = '', n = 0;
     for (const ch of sl) {
-      if (ctx.measureText(l + ch).width > maxW) { ctx.fillText(l, pad, y); y += 31; l = ch; if (++n >= 3) break; }
+      if (ctx.measureText(l + ch).width > maxW) { ctx.fillText(l, pad, y); y += 34; l = ch; if (++n >= 2) break; }
       else l += ch;
       if (y > S - 46) break;
     }
-    if (l && y <= S - 46) { ctx.fillText(l, pad, y); y += 31; }
+    if (l && y <= S - 46) { ctx.fillText(l, pad, y); y += 34; }
     if (y > S - 46) break;
   }
   if (caption && y < S - 70) {
     y += 6;
-    ctx.fillStyle = '#3f372e'; ctx.font = '24px "Songti SC", "Gallery Serif", serif';
-    const maxLines = Math.max(1, Math.floor((S - 44 - y) / 33));
+    ctx.fillStyle = '#33312d'; ctx.font = '26px "Songti SC", "Gallery Serif", serif';
+    const maxLines = Math.max(1, Math.floor((S - 44 - y) / 35));
     let lines = 0, line = '';
     outer2: for (const para of String(caption).split(/\n+/)) {
       for (const ch of para) {
         if (ctx.measureText(line + ch).width > maxW) {
-          ctx.fillText(line, pad, y); y += 33; line = ch;
+          ctx.fillText(line, pad, y); y += 35; line = ch;
           if (++lines >= maxLines) break outer2;
         } else line += ch;
       }
-      if (line) { ctx.fillText(line, pad, y); y += 33; line = ''; lines += 1; }
+      if (line) { ctx.fillText(line, pad, y); y += 35; line = ''; lines += 1; }
       if (lines >= maxLines) break;
     }
   }
@@ -272,16 +307,16 @@ function makeLabelTexture(title, sub, caption) {
 
 /* 作品正文文字牌：让发布时写下的文字也挂到墙上 */
 function makeBodyTexture(work, author) {
-  const S = 640;
-  const c = document.createElement('canvas'); c.width = c.height = S;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f7f1e5'; ctx.fillRect(0, 0, S, S);
+  const S = 640, K = 1.5;
+  const c = document.createElement('canvas'); c.width = c.height = Math.round(S * K);
+  const ctx = c.getContext('2d'); ctx.scale(K, K);
+  ctx.fillStyle = '#fcfbf8'; ctx.fillRect(0, 0, S, S);
   ctx.fillStyle = '#c8102e'; ctx.fillRect(0, 0, S, 9);
   ctx.textBaseline = 'top'; ctx.textAlign = 'left';
   const pad = 44, maxW = S - pad * 2;
-  ctx.fillStyle = '#8a7f72'; ctx.font = '22px "Noto Sans SC", sans-serif';
+  ctx.fillStyle = '#77736b'; ctx.font = '22px "Noto Sans SC", sans-serif';
   ctx.fillText((author ? author + ' · ' : '') + '文字', pad, 38);
-  ctx.fillStyle = '#2b251e'; ctx.font = '25px "Songti SC", "Gallery Serif", serif';
+  ctx.fillStyle = '#1d1d1b'; ctx.font = '27px "Songti SC", "Gallery Serif", serif';
   let y = 86, cut = false;
   const body = String(work.body || '').trim();
   const paras = body.split(/\n+/);
@@ -289,16 +324,16 @@ function makeBodyTexture(work, author) {
     let line = '';
     for (const ch of para) {
       if (ctx.measureText(line + ch).width > maxW) {
-        ctx.fillText(line, pad, y); y += 36; line = ch;
+        ctx.fillText(line, pad, y); y += 38; line = ch;
         if (y > S - 66) { cut = true; break outer; }
       } else line += ch;
     }
-    if (line) { ctx.fillText(line, pad, y); y += 36; }
+    if (line) { ctx.fillText(line, pad, y); y += 38; }
     y += 10;
     if (y > S - 80) { cut = true; break; }
   }
   if (cut) {
-    ctx.fillStyle = '#8a7f72'; ctx.font = '22px "Noto Sans SC", sans-serif';
+    ctx.fillStyle = '#77736b'; ctx.font = '22px "Noto Sans SC", sans-serif';
     ctx.fillText('…… 全文请点开作品查看', pad, S - 44);
   }
   return tuneTexture(new THREE.CanvasTexture(c));
@@ -306,10 +341,10 @@ function makeBodyTexture(work, author) {
 
 /* 论坛文字牌 */
 function makePostTexture(p, replies = []) {
-  const W = 544, H = 640;
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f6f0e3'; ctx.fillRect(0, 0, W, H);
+  const W = 544, H = 640, K = 1.5;
+  const c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(H * K);
+  const ctx = c.getContext('2d'); ctx.scale(K, K);
+  ctx.fillStyle = '#fcfbf8'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#c8102e'; ctx.fillRect(0, 0, W, 8);
   ctx.textBaseline = 'top'; ctx.textAlign = 'left';
   const pad = 36, maxW = W - pad * 2;
@@ -326,46 +361,103 @@ function makePostTexture(p, replies = []) {
     return y;
   };
   let y = 44;
-  y = drawWrapped(p.title || '（无题）', y, 46, 3, '600 36px "Gallery Serif", "Songti SC", serif', '#221d18');
-  ctx.fillStyle = '#7b7268'; ctx.font = '21px "Noto Sans SC", sans-serif';
+  y = drawWrapped(p.title || '（无题）', y, 46, 3, '600 36px "Gallery Serif", "Songti SC", serif', '#141414');
+  ctx.fillStyle = '#6c6861'; ctx.font = '21px "Noto Sans SC", sans-serif';
   ctx.fillText(p.nickname || '', pad, y); y += 34;
   const hasReplies = replies && replies.length;
   const bodyLimit = hasReplies ? H - 222 : H - 80;
   const bodyLines = Math.max(2, Math.floor((bodyLimit - y) / 30));
-  y = drawWrapped(p.body || '', y, 30, bodyLines, '21px "Noto Sans SC", sans-serif', '#3c352c');
+  y = drawWrapped(p.body || '', y, 30, bodyLines, '21px "Noto Sans SC", sans-serif', '#34312c');
   if (hasReplies) {
     y = Math.max(y + 6, H - 214);
     if (y < H - 30) {
       ctx.fillStyle = '#c8102e'; ctx.fillRect(pad, y, 36, 2); y += 14;
-      ctx.fillStyle = '#7b7268'; ctx.font = '20px "Noto Sans SC", sans-serif';
+      ctx.fillStyle = '#6c6861'; ctx.font = '20px "Noto Sans SC", sans-serif';
       ctx.fillText(`评论（${replies.length}）`, pad, y); y += 30;
       let shown = 0;
       for (const r of replies) {
         if (shown >= 2 || y > H - 60) break;
-        ctx.fillStyle = '#8a7f72'; ctx.font = '17px "Noto Sans SC", sans-serif';
+        ctx.fillStyle = '#77736b'; ctx.font = '17px "Noto Sans SC", sans-serif';
         ctx.fillText(`${r.nickname || '匿名'} · ${fmtDate(r.created_at)}`, pad, y); y += 24;
-        y = drawWrapped(r.body || '', y, 25, 2, '19px "Noto Sans SC", sans-serif', '#4a4137');
+        y = drawWrapped(r.body || '', y, 25, 2, '19px "Noto Sans SC", sans-serif', '#403c35');
         y += 8; shown += 1;
       }
-      if (!shown) { ctx.fillStyle = '#8a7f72'; ctx.font = '19px "Noto Sans SC", sans-serif'; ctx.fillText('还没有评论', pad, y); }
+      if (!shown) { ctx.fillStyle = '#77736b'; ctx.font = '19px "Noto Sans SC", sans-serif'; ctx.fillText('还没有评论', pad, y); }
     }
   }
   return tuneTexture(new THREE.CanvasTexture(c));
 }
 
+/* 作品互动牌：显示评论、点赞数，底部是可点击的点赞区（在墙上点一下即可记录） */
+const SOCIAL_W = 544, SOCIAL_H = 696, SOCIAL_LIKE_H = 104;
+function makeSocialTexture(work, comments, likeCount, liked, commentLikeStats) {
+  const W = SOCIAL_W, H = SOCIAL_H, K = 1.5;
+  const c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(H * K);
+  const ctx = c.getContext('2d'); ctx.scale(K, K);
+  ctx.fillStyle = '#fcfbf8'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#c8102e'; ctx.fillRect(0, 0, W, 8);
+  ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  const pad = 34, maxW = W - pad * 2;
+  const wrap = (text, y, lh, maxLines, font, color) => {
+    ctx.font = font; ctx.fillStyle = color;
+    let line = '', lines = 0;
+    for (const ch of String(text || '').replace(/\n/g, ' ')) {
+      if (ctx.measureText(line + ch).width > maxW) {
+        ctx.fillText(line, pad, y); y += lh; line = ch;
+        if (++lines >= maxLines) return y;
+      } else line += ch;
+    }
+    if (line && lines < maxLines) { ctx.fillText(line, pad, y); y += lh; }
+    return y;
+  };
+  const list = comments || [];
+  ctx.fillStyle = '#5f5a53'; ctx.font = '25px "Noto Sans SC", sans-serif';
+  ctx.fillText(`评论（${list.length}）`, pad, 40);
+  let y = 82;
+  let shown = 0;
+  for (const c1 of list) {
+    if (shown >= 4) break;
+    const st = commentLikeStats && commentLikeStats.get(String(c1.id)) || { likes: 0, mine: false };
+    ctx.fillStyle = '#6f6a62'; ctx.font = '20px "Noto Sans SC", sans-serif';
+    ctx.fillText(`${c1.nickname || '匿名'}  ·  ♡ ${st.likes || 0}`, pad, y); y += 28;
+    y = wrap(c1.body || '', y, 31, 2, '25px "Noto Sans SC", sans-serif', '#252421');
+    y += 16; shown += 1;
+  }
+  if (!shown) {
+    ctx.fillStyle = '#77736b'; ctx.font = '24px "Noto Sans SC", sans-serif';
+    ctx.fillText('还没有评论', pad, y);
+  } else if (list.length > 4) {
+    ctx.fillStyle = '#6c6861'; ctx.font = '21px "Noto Sans SC", sans-serif';
+    ctx.fillText(`还有 ${list.length - 4} 条评论，点开查看全部`, pad, Math.min(y + 2, H - SOCIAL_LIKE_H - 46));
+  }
+  // 底部点赞区：位置固定，和 handleTap 里的点击区域一致
+  const top = H - SOCIAL_LIKE_H + 26, bottom = H - 28;
+  ctx.strokeStyle = liked ? '#c8102e' : '#1f1f1f'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(pad, top, maxW, bottom - top, 18);
+  else ctx.rect(pad, top, maxW, bottom - top);
+  ctx.stroke();
+  ctx.fillStyle = liked ? '#c8102e' : '#141414';
+  ctx.font = '600 32px "Noto Sans SC", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(`${liked ? '♥ 已赞' : '♡ 点赞'}  ${likeCount || 0}`, W / 2, (top + bottom) / 2 + 1);
+  return tuneTexture(new THREE.CanvasTexture(c), 16);
+}
+
 /* 大厅横幅 */
 function makeBannerTexture(title, sub, w = 1024, h = 256) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f1eadc'; ctx.fillRect(0, 0, w, h);
+  const K = 1.5;
+  const c = document.createElement('canvas'); c.width = Math.round(w * K); c.height = Math.round(h * K);
+  const ctx = c.getContext('2d'); ctx.scale(K, K);
+  ctx.fillStyle = '#f9f8f4'; ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#c8102e'; ctx.fillRect(0, 0, w, 12);
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#221d18';
+  ctx.fillStyle = '#141414';
   let fs = Math.round(h * 0.3);
   ctx.font = `600 ${fs}px "Gallery Serif", "Songti SC", serif`;
   while (ctx.measureText(title).width > w - 112 && fs > 24) { fs -= 4; ctx.font = `600 ${fs}px "Gallery Serif", "Songti SC", serif`; }
   ctx.fillText(title, 56, h * 0.44);
-  ctx.fillStyle = '#7b7268'; ctx.font = `${Math.round(h * 0.13)}px "Noto Sans SC", sans-serif`;
+  ctx.fillStyle = '#6c6861'; ctx.font = `${Math.round(h * 0.13)}px "Noto Sans SC", sans-serif`;
   ctx.fillText(sub || '', 58, h * 0.75);
   return tuneTexture(new THREE.CanvasTexture(c), 4);
 }
@@ -379,10 +471,12 @@ function makeBannerTexture(title, sub, w = 1024, h = 256) {
 const WALL_H = 5.0;
 const DOOR_H = 3.0;
 const DOOR_W = 3;
-const ROOM_LZ = 24;          // 每个作者厅 / 摄影展厅的宽度（z 方向），展板间隔更宽
+const ROOM_LZ = 24;          // 每个作者厅的宽度（z 方向），展板间隔更宽
 const CORRIDOR_W = 6;
 const BOARD_THICK = 0.12;
-const UNIT_ROWS = [{ h: 2.4, y: 1.45 }, { h: 1.6, y: 3.55 }];
+// 两排：先上排后下排，照片按作品原始顺序从左上读到右下；上下都留白，不再顶满墙
+const UNIT_ROWS = [{ h: 1.45, y: 3.62 }, { h: 1.95, y: 1.55 }];
+const IMAGE_FIT = 0.88;      // 照片在挂画框内再缩一点，四周留出墙面
 const ITEM_GAP = 0.3;
 const IMG_BOX_ASPECT = 1.5;
 const TEXT_BOX_ASPECT = 1.0;
@@ -397,8 +491,8 @@ const bodyIsLong = (w) => workBody(w).length > BODY_INLINE_MAX;
 
 function rowItemWidth(ri, kind) {
   const h = UNIT_ROWS[ri].h;
-  if (kind === 'title') return h;
-  if (kind === 'text') return h * TEXT_BOX_ASPECT;
+  if (kind === 'title' || kind === 'text') return h * (kind === 'text' ? TEXT_BOX_ASPECT : 1);
+  if (kind === 'social') return h * (SOCIAL_W / SOCIAL_H);
   return h * IMG_BOX_ASPECT;
 }
 
@@ -408,10 +502,13 @@ function packUnitItems(items) {
   const fits = (T) => {
     let ri = 0, cur = 0;
     for (const it of items) {
-      const w = rowItemWidth(ri, it.kind);
+      let w = rowItemWidth(ri, it.kind);
       if (w > T + 1e-6) return false;
       if (cur > 1e-6 && cur + ITEM_GAP + w > T + 1e-6) {
         ri += 1; if (ri >= UNIT_ROWS.length) return false; cur = 0;
+        // 换排后画框高度会变，宽度也必须按新的一排重算
+        w = rowItemWidth(ri, it.kind);
+        if (w > T + 1e-6) return false;
       }
       cur = cur > 1e-6 ? cur + ITEM_GAP + w : w;
     }
@@ -445,6 +542,32 @@ function packUnitItems(items) {
     cur = cur > 1e-6 ? cur + ITEM_GAP + w : w;
   }
   flush();
+  // 兜底：万一还有项目没排进去（例如后续加了新的项目类型），把行宽放宽再排一次，绝不能让画面丢在墙外
+  if (placed.some((it) => it.ly == null)) {
+    const wider = T + 2;
+    let ri2 = 0, cur2 = 0, row2 = [];
+    const flush2 = () => {
+      if (!row2.length) return;
+      let x = -cur2 / 2;
+      for (const { it, w } of row2) {
+        it.lx = r3(x + w / 2); it.ly = UNIT_ROWS[ri2].y; it.lz = 0.03;
+        it.w = r3(w); it.h = UNIT_ROWS[ri2].h; it.rz = 0; it.ry = 0;
+        x += w + ITEM_GAP;
+      }
+      row2 = []; cur2 = 0; ri2 += 1;
+    };
+    for (const it of placed) {
+      if (ri2 >= UNIT_ROWS.length) break;
+      let w = rowItemWidth(ri2, it.kind);
+      if (cur2 > 1e-6 && cur2 + ITEM_GAP + w > wider + 1e-6) {
+        flush2(); if (ri2 >= UNIT_ROWS.length) break;
+        w = rowItemWidth(ri2, it.kind);
+      }
+      row2.push({ it, w }); cur2 = cur2 > 1e-6 ? cur2 + ITEM_GAP + w : w;
+    }
+    flush2();
+    return { width: wider, items: placed };
+  }
   return { width: T, items: placed };
 }
 
@@ -476,29 +599,17 @@ function clampUnitCenter(unit, x, z) {
   };
 }
 
+function workCommentsOf(work, data) {
+  return (data && data.workCommentsByWork && data.workCommentsByWork[String(work.id)]) || [];
+}
+
 function defaultUnitForWork(work, data) {
   const imgs = imagesForWork(work, data);
-  // 单张照片的作品给一张更大的主图，和其他成组作品形成大小错落
-  if (imgs.length === 1) {
-    const imgW = 6.0, imgH = 4.0, side = 1.8;
-    const hasText = bodyIsLong(work);
-    const left = -(imgW / 2 + 0.35 + side / 2);
-    const items = [{
-      kind: 'image', workId: work.id, fileId: imgs[0].id,
-      lx: 0, ly: 2.2, lz: 0.03, w: imgW, h: imgH, rz: 0, ry: 0,
-    }];
-    if (hasText) {
-      items.push({ kind: 'title', workId: work.id, lx: left, ly: 3.15, lz: 0.03, w: side, h: side, rz: 0, ry: 0 });
-      items.push({ kind: 'text', workId: work.id, lx: left, ly: 1.25, lz: 0.03, w: side, h: side, rz: 0, ry: 0 });
-    } else {
-      items.push({ kind: 'title', workId: work.id, lx: left, ly: 2.2, lz: 0.03, w: side, h: side, rz: 0, ry: 0 });
-    }
-    const half = Math.max(imgW / 2, Math.abs(left) + side / 2);
-    return { id: 'u' + work.id, workId: work.id, x: 0, z: 0, rot: 0, hostId: null, width: r3(half * 2), items };
-  }
   const items = [{ kind: 'title', workId: work.id }];
   if (bodyIsLong(work)) items.push({ kind: 'text', workId: work.id });
   imgs.forEach((f) => items.push({ kind: 'image', workId: work.id, fileId: f.id }));
+  // 有评论的作品再挂一块互动牌（显示评论和点赞，并可点一下记录点赞）
+  if (workCommentsOf(work, data).length) items.push({ kind: 'social', workId: work.id });
   const packed = packUnitItems(items);
   return {
     id: 'u' + work.id, workId: work.id, x: 0, z: 0, rot: 0, hostId: null,
@@ -583,79 +694,61 @@ function buildDefaultAuthorLayout(works, data) {
   return packIntoRoom(works.map((w) => defaultUnitForWork(w, data)));
 }
 
-/* 《我们的摄影展》：版面按 01→58 顺序单个上墙，不再切成 6 张一组；现场照放最后 */
+/* 《我们的摄影展》：恢复最初 HTML 版本的布置——左右两面墙各一长排，01→29 在左、30→58 在右，
+   现场照在尽头，前言/尾声立板在入口两侧。展板比原版略大一点。 */
+const EX_LZ = 14;            // 摄影展厅宽度（原版 14m）
+const EX_H = 4.2;            // 摄影展厅高度（原版 4.2m）
+const EX_PANEL_W = 1.22;     // 原版 0.93m，略放大
+const EX_PANEL_BOX_H = 0.86;
+const EX_START = 2.2;        // 第一块版面离门的距离
+const EX_FAR = 1.6;          // 最后一块版面离尽头的距离
+const EX_WALL_PANEL_Z = 6.97;
+const EX_ONSITE_W = 3.1;
+const EX_OLD_LEN = 30.7;
+
 function buildExhibitionLayout(data) {
   const ex = data.exhibition;
-  if (!ex) return { v: 1, lx: 18, lz: ROOM_LZ, units: [], objects: [] };
-  const hasBody = bodyIsLong(ex);
-  const introItems = [{
-    kind: 'title', workId: ex.id, lx: hasBody ? -1.35 : 0, ly: 1.45, lz: 0.03,
-    w: 2.4, h: 2.4, rz: 0, ry: 0,
-  }];
-  if (hasBody) introItems.push({
-    kind: 'text', workId: ex.id, lx: 1.35, ly: 1.45, lz: 0.03,
-    w: 2.4, h: 2.4, rz: 0, ry: 0,
-  });
-  const intro = {
-    id: 'ex-title', workId: ex.id, x: 0, z: 0, rot: 0, hostId: null,
-    width: hasBody ? 5.1 : 2.4, items: introItems,
+  if (!ex) return { v: 1, lx: 18, lz: EX_LZ, units: [], objects: [] };
+  const imgs = exhibitionImages(ex, data);
+  const panels = imgs.filter((f) => !/现场/.test(f.name || ''));
+  const onsite = imgs.find((f) => /现场/.test(f.name || '')) || null;
+  const leftCount = Math.ceil(panels.length / 2);
+  const rightCount = panels.length - leftCount;
+  const spacing = EX_PANEL_W + 0.06;
+  const maxRows = Math.max(leftCount, rightCount, 1);
+  const L = EX_START + EX_FAR + (maxRows - 1) * spacing;
+  const startX = L / 2 - EX_START;
+  const units = [];
+  const addPhoto = (f, x, z, rot, id) => {
+    units.push({
+      id, workId: ex.id, x: r3(x), z: r3(z), rot, hostId: null, width: r3(spacing),
+      items: [{
+        kind: 'image', workId: ex.id, fileId: f.id, lx: 0, ly: 1.62, lz: 0.03,
+        w: EX_PANEL_W, h: EX_PANEL_BOX_H, rz: 0, ry: 0, fit: 1,
+      }],
+    });
   };
-  const images = exhibitionImages(ex, data);
-
-  const tryPack = (D, nb) => {
-    const objects = [];
-    const surfaces = makeSurfaces(nb, D, objects);
-    const used = surfaces.map(() => [0.4, 0.4]);
-    const place = (s, row, width, id, items) => {
-      const t = used[surfaces.indexOf(s)][row] + width / 2;
-      const x = s.ox + s.dx * t + s.nx * 0.03;
-      const z = s.oz + s.dz * t + s.nz * 0.03;
-      used[surfaces.indexOf(s)][row] += width + 0.45;
-      return { id, workId: ex.id, x: r3(x), z: r3(z), rot: r3(s.rot), hostId: s.hostId || null, width, items };
-    };
-    if (intro.width + 0.8 > surfaces[0].len) return null;
-    const placed = [];
-    placed.push(place(surfaces[0], 0, intro.width, intro.id, intro.items));
-    let si = 0, row = 0;
-    for (let i = 0; i < images.length; i++) {
-      const f = images[i];
-      for (;;) {
-        if (si >= surfaces.length) return null;
-        const s = surfaces[si];
-        const h = UNIT_ROWS[row].h;
-        const w = h * IMG_BOX_ASPECT;
-        if (used[si][row] + w + 0.4 <= s.len) {
-          placed.push(place(s, row, w, 'ex-' + i, [{
-            kind: 'image', workId: ex.id, fileId: f.id, lx: 0, ly: UNIT_ROWS[row].y, lz: 0.03,
-            w, h, rz: 0, ry: 0,
-          }]));
-          break;
-        }
-        if (row === 0) row = 1;
-        else { si += 1; row = 0; }
-      }
-    }
-    return { objects, units: placed };
-  };
-
-  let best = null;
-  for (const nb of [0, 2]) {
-    for (let D = 18; D <= 160; D += 2) {
-      const r = tryPack(D, nb);
-      if (r) { if (!best || D < best.D || (D === best.D && nb < best.nb)) best = { D, nb, ...r }; break; }
-    }
+  // 左墙 01→29：从门口往尽头走，编号递增
+  for (let i = 0; i < leftCount; i++) {
+    addPhoto(panels[i], startX - i * spacing, EX_WALL_PANEL_Z, Math.PI, 'ex-l' + i);
   }
-  if (!best) best = { D: 40, nb: 2, ...(tryPack(40, 2) || { objects: [], units: [intro] }) };
-  const layout = { v: 1, lx: best.D, lz: ROOM_LZ, units: best.units, objects: best.objects };
-  const zs = layout.objects.filter((o) => o.type === 'board').map((b) => b.z).sort((a, b) => a - b);
-  let aisle = 0;
-  if (zs.length >= 2) aisle = (zs[0] + zs[1]) / 2;
-  else if (zs.length === 1) aisle = (zs[0] + ROOM_LZ / 2) / 2;
-  layout.objects.push({
-    id: 'ex-redline', type: 'redline', x: 0, z: r3(aisle), rot: 0,
-    len: Math.max(6, layout.lx - 5), wave: 0.5, seed: 1.2,
-  });
-  return layout;
+  // 右墙 30→58：原作 30 在尽头、58 在门口，从尽头往门口读
+  for (let j = 0; j < rightCount; j++) {
+    const x = startX - (rightCount - 1 - j) * spacing;
+    addPhoto(panels[leftCount + j], x, -EX_WALL_PANEL_Z, 0, 'ex-r' + j);
+  }
+  // 尽头现场照
+  if (onsite) {
+    units.push({
+      id: 'ex-onsite', workId: ex.id, x: r3(-L / 2 + 0.12), z: 0, rot: Math.PI / 2,
+      hostId: null, width: EX_ONSITE_W,
+      items: [{
+        kind: 'image', workId: ex.id, fileId: onsite.id, lx: 0, ly: 1.62, lz: 0.03,
+        w: EX_ONSITE_W, h: 2.5, rz: 0, ry: 0, fit: 1,
+      }],
+    });
+  }
+  return { v: 1, lx: r3(L), lz: EX_LZ, units, objects: [] };
 }
 
 function normalizeObject(o) {
@@ -681,13 +774,13 @@ function resolveSavedLayout(saved, works, data) {
     if (!su) { units.push(du); continue; }
     const work = works.find((w) => w.id === du.workId);
     const valid = new Set(imagesForWork(work, data).map((f) => f.id));
-    const defKey = (it) => (it.kind === 'title' || it.kind === 'text') ? it.kind : 'f' + it.fileId;
+    const defKey = (it) => (it.kind === 'title' || it.kind === 'text' || it.kind === 'social') ? it.kind : 'f' + it.fileId;
     const defMap = new Map(du.items.map((it) => [defKey(it), it]));
     const picked = [];
     const seen = new Set();
     for (const raw of (Array.isArray(su.items) ? su.items : [])) {
       if (!raw || typeof raw !== 'object') continue;
-      const key = (raw.kind === 'title' || raw.kind === 'text') ? raw.kind : (raw.kind === 'image' && valid.has(raw.fileId)) ? 'f' + raw.fileId : null;
+      const key = (raw.kind === 'title' || raw.kind === 'text' || raw.kind === 'social') ? raw.kind : (raw.kind === 'image' && valid.has(raw.fileId)) ? 'f' + raw.fileId : null;
       if (!key || seen.has(key)) continue;
       const base = defMap.get(key) || {};
       picked.push({
@@ -765,20 +858,20 @@ function makeSurfaceTexture(base, opts = {}) {
   return tuneTexture(t, ANISO);
 }
 
-const WALL_TEX = makeSurfaceTexture('#b9ae9c', { seed: 11 });
-const FLOOR_TEX = makeSurfaceTexture('#5e5447', { seed: 29, tile: true });
-const BOARD_TEX = makeSurfaceTexture('#e6dfd0', { seed: 47 });
+const WALL_TEX = makeSurfaceTexture('#eae9e4', { seed: 11 });
+const FLOOR_TEX = makeSurfaceTexture('#9e9b95', { seed: 29, tile: true });
+const BOARD_TEX = makeSurfaceTexture('#f9f8f4', { seed: 47 });
 const WALL_MAT = new THREE.MeshStandardMaterial({
-  map: WALL_TEX, bumpMap: WALL_TEX, bumpScale: 0.018, roughness: 0.95, metalness: 0, side: THREE.FrontSide,
+  map: WALL_TEX, bumpMap: WALL_TEX, bumpScale: 0.008, roughness: 0.96, metalness: 0, envMapIntensity: 0.35, side: THREE.FrontSide,
 });
 const FLOOR_MAT = new THREE.MeshStandardMaterial({
-  map: FLOOR_TEX, roughness: 0.78, metalness: 0.05, envMapIntensity: 0.85, side: THREE.DoubleSide,
+  map: FLOOR_TEX, roughness: 0.58, metalness: 0.06, envMapIntensity: 0.9, side: THREE.DoubleSide,
 });
-const CEIL_MAT = new THREE.MeshBasicMaterial({ color: 0x3f3529, side: THREE.DoubleSide });
-const LIGHT_MAT = new THREE.MeshBasicMaterial({ color: 0xffe9c4, side: THREE.DoubleSide });
+const CEIL_MAT = new THREE.MeshBasicMaterial({ color: 0xeeede9, side: THREE.DoubleSide });
+const LIGHT_MAT = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
 const BOARD_MAT = new THREE.MeshStandardMaterial({ map: BOARD_TEX, roughness: 0.92, metalness: 0, envMapIntensity: 0.5 });
-const BOARD_FRAME_MAT = new THREE.MeshStandardMaterial({ color: 0x2a231c, roughness: 0.65, metalness: 0.2 });
-const BASE_MAT = new THREE.MeshStandardMaterial({ color: 0x362d24, roughness: 0.72, metalness: 0.04 });
+const BOARD_FRAME_MAT = new THREE.MeshStandardMaterial({ color: 0x1d1d1d, roughness: 0.62, metalness: 0.18 });
+const BASE_MAT = new THREE.MeshStandardMaterial({ color: 0x202020, roughness: 0.7, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 [WALL_MAT, FLOOR_MAT, CEIL_MAT, BOARD_MAT, BOARD_FRAME_MAT, BASE_MAT].forEach((m) => { m.userData.shared = true; });
 
 const sceneRoot = new THREE.Group();
@@ -809,17 +902,14 @@ function smallTexture(img, max) {
   c.width = Math.max(1, Math.round((img.width || 1) * sc));
   c.height = Math.max(1, Math.round((img.height || 1) * sc));
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return tuneTexture(new THREE.CanvasTexture(c), 4);
-}
-function imageTexture(img) {
-  return tuneTexture(new THREE.CanvasTexture(img), 8);
+  return tuneTexture(new THREE.CanvasTexture(c), 8);
 }
 
 function registerPanel(rec) { state.panels.push(rec); return rec; }
 
-function makePanelRec(mesh, work, file, w, h) {
+function makePanelRec(mesh, work, file, w, h, fit = IMAGE_FIT) {
   const rec = {
-    mesh, mat: mesh.material, work, file, w, h,
+    mesh, mat: mesh.material, work, file, w, h, fit,
     thumbUrl: fileUrl(file.thumb_path || file.path), fullUrl: fileUrl(file.path),
     aspect: null, img: null, farTex: null, midTex: null, fullTex: null,
     loading: false, loadingFull: false, fullFailedAt: 0, failed: false, tier: 0, shownMap: null,
@@ -830,7 +920,7 @@ function makePanelRec(mesh, work, file, w, h) {
 
 function applyPanelFit(rec) {
   if (!rec.aspect) return;
-  const fit = Math.min(rec.w / rec.aspect, rec.h);
+  const fit = Math.min(rec.w / rec.aspect, rec.h) * (rec.fit == null ? IMAGE_FIT : rec.fit);
   rec.mesh.scale.set(fit * rec.aspect, fit, 1);
 }
 function setPanelMap(rec, tex) {
@@ -848,7 +938,7 @@ function beginPanelLoad(rec) {
     rec.loading = false; rec.img = img;
     rec.aspect = (img.width || 3) / (img.height || 4);
     applyPanelFit(rec);
-    rec.farTex = smallTexture(img, 224);
+    rec.farTex = smallTexture(img, 320);
   }).catch(() => { rec.loading = false; rec.failed = true; });
 }
 function beginFullLoad(rec) {
@@ -857,7 +947,7 @@ function beginFullLoad(rec) {
   rec.loadingFull = true;
   loadImageQueued(rec.fullUrl).then((img) => {
     rec.loadingFull = false;
-    rec.fullTex = smallTexture(img, 1280);
+    rec.fullTex = smallTexture(img, 1600);
   }).catch(() => { rec.loadingFull = false; rec.fullFailedAt = performance.now(); });
 }
 
@@ -868,17 +958,19 @@ function updatePanelLOD() {
   for (const rec of state.panels) {
     if (rec.failed) continue;
     const d = rec.mesh.getWorldPosition(_v3).distanceTo(cam);
-    if (!rec.img) { if (d < 90) beginPanelLoad(rec); continue; }
-    if (!rec.farTex) rec.farTex = smallTexture(rec.img, 224);
+    if (!rec.img) { if (d < 110) beginPanelLoad(rec); continue; }
+    if (!rec.farTex) rec.farTex = smallTexture(rec.img, 320);
+    // 按画面实际宽度决定换档距离：大图更早加载高清，小图不必占显存
+    const nearDist = clamp(rec.w * 1.75, 3.5, 8.5);
+    const midDist = clamp(rec.w * 8, 9, 36);
     let tier = rec.tier || 1;
-    if (tier === 1 && d < 15) tier = 2;
-    if (tier === 2 && d > 22) tier = 1;
-    if (tier === 2 && d < 6) tier = 3;
-    if (tier === 3 && d > 10) tier = 2;
-    if (tier === 1 && d < 5.5) tier = 3;
+    if (tier === 1 && d < midDist) tier = 2;
+    if (tier === 2 && d > midDist * 1.25) tier = 1;
+    if (tier === 2 && d < nearDist) tier = 3;
+    if (tier === 3 && d > nearDist * 1.3) tier = 2;
     if (tier === 3 && rec.fullTex) setPanelMap(rec, rec.fullTex);
     else if (tier >= 2) {
-      if (!rec.midTex) rec.midTex = imageTexture(rec.img);
+      if (!rec.midTex) rec.midTex = smallTexture(rec.img, 960);
       setPanelMap(rec, rec.midTex);
       if (tier === 3) beginFullLoad(rec);
     } else setPanelMap(rec, rec.farTex);
@@ -917,33 +1009,59 @@ function subtractSegs(segs, a, b) {
   return out;
 }
 
-/* 厚墙 + 踢脚线：墙朝房间外侧长出 thickness，室内表面保持在原来的边界上 */
-function addRoomSide(b, side, doors = [], thick = 0.22) {
+/* 厚墙 + 踢脚线：墙朝房间外侧长出 thickness，室内表面保持在原来的边界上。
+   踢脚线两端各缩 5cm（45mm 厚），转角处刚好拼成直角，避免两个盒子顶面重叠闪烁；
+   踢脚线本身再往室内挪 3.5mm，不贴墙面形成共面。 */
+function addRoomSide(b, side, doors = [], thick = 0.22, height = WALL_H) {
   const x0 = b.x0, x1 = b.x1, z0 = b.z0, z1 = b.z1;
+  const TRIM = 0.05;
+  const baseSeg = (a, e) => {
+    const a2 = a + TRIM, e2 = e - TRIM;
+    return e2 - a2 > 0.08 ? [a2, e2] : null;
+  };
   if (side === 'w' || side === 'e') {
     const faceX = side === 'w' ? x0 : x1;
     const cx = faceX + (side === 'w' ? -thick / 2 : thick / 2);
-    const baseX = faceX + (side === 'w' ? 0.022 : -0.022);
+    const baseX = faceX + (side === 'w' ? 0.026 : -0.026);
     let segs = [[z0, z1]];
     const ds = doors.filter((d) => d.side === side);
     ds.forEach((d) => { segs = subtractSegs(segs, d.a, d.b); });
     segs.forEach(([a, e]) => {
-      addBox(WALL_MAT, cx, a, cx, e, 0, WALL_H, thick, 3.2);
-      addBox(BASE_MAT, baseX, a, baseX, e, 0.03, 0.17, 0.045, 0);
+      addBox(WALL_MAT, cx, a, cx, e, 0, height, thick, 3.2);
+      const bs = baseSeg(a, e);
+      if (bs) addBox(BASE_MAT, baseX, bs[0], baseX, bs[1], 0.03, 0.17, 0.045, 0);
     });
-    ds.forEach((d) => addBox(WALL_MAT, cx, d.a, cx, d.b, DOOR_H, WALL_H, thick, 3.2));
+    ds.forEach((d) => addBox(WALL_MAT, cx, d.a, cx, d.b, DOOR_H, height, thick, 3.2));
   } else {
     const faceZ = side === 'n' ? z0 : z1;
     const cz = faceZ + (side === 'n' ? -thick / 2 : thick / 2);
-    const baseZ = faceZ + (side === 'n' ? 0.022 : -0.022);
+    const baseZ = faceZ + (side === 'n' ? 0.026 : -0.026);
     let segs = [[x0, x1]];
     const ds = doors.filter((d) => d.side === side);
     ds.forEach((d) => { segs = subtractSegs(segs, d.a, d.b); });
     segs.forEach(([a, e]) => {
-      addBox(WALL_MAT, a, cz, e, cz, 0, WALL_H, thick, 3.2);
-      addBox(BASE_MAT, a, baseZ, e, baseZ, 0.03, 0.17, 0.045, 0);
+      addBox(WALL_MAT, a, cz, e, cz, 0, height, thick, 3.2);
+      const bs = baseSeg(a, e);
+      if (bs) addBox(BASE_MAT, bs[0], baseZ, bs[1], baseZ, 0.03, 0.17, 0.045, 0);
     });
-    ds.forEach((d) => addBox(WALL_MAT, d.a, cz, d.b, cz, DOOR_H, WALL_H, thick, 3.2));
+    ds.forEach((d) => addBox(WALL_MAT, d.a, cz, d.b, cz, DOOR_H, height, thick, 3.2));
+  }
+}
+
+/* 作者厅和摄影厅的入口墙与走廊/序厅共用：只保留走廊或序厅那一面墙，
+   这里补上房间一侧的踢脚线（门洞处断开，两端与侧墙踢脚线留 5cm 转角缝）。 */
+function addSharedDoorBase(room, side, sharedThick) {
+  const b = roomBounds(room);
+  let segs;
+  if (side === 'w' || side === 'e') {
+    const faceX = side === 'w' ? b.x0 + sharedThick : b.x1 - sharedThick;
+    const baseX = faceX + (side === 'w' ? 0.026 : -0.026);
+    segs = [[b.z0, b.z1]];
+    (room.doors || []).filter((d) => d.side === side).forEach((d) => { segs = subtractSegs(segs, d.a, d.b); });
+    segs.forEach(([a, e]) => {
+      const a2 = a + 0.05, e2 = e - 0.05;
+      if (e2 - a2 > 0.08) addBox(BASE_MAT, baseX, a2, baseX, e2, 0.03, 0.17, 0.045, 0);
+    });
   }
 }
 
@@ -973,6 +1091,7 @@ function roomBounds(room) { return { x0: room.cx - room.lx / 2, x1: room.cx + ro
 /* 天花上的条灯：让空间更像展厅，也给画面一点层次 */
 function addCeilingLights(room) {
   const b = roomBounds(room);
+  const wallH = room.h || WALL_H;
   const strip = (w, h, x, y, z) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), LIGHT_MAT);
     m.rotation.x = Math.PI / 2; m.position.set(x, y, z);
@@ -982,7 +1101,7 @@ function addCeilingLights(room) {
     const n = Math.max(1, Math.floor((room.lz - 2) / 5));
     for (let i = 0; i < n; i++) {
       const z = b.z0 + 2.5 + (i + 0.5) * (room.lz - 5) / n;
-      for (const x of [-1.4, 1.4]) strip(0.16, 2.6, x, WALL_H - 0.03, z);
+      for (const x of [-1.4, 1.4]) strip(0.16, 2.6, x, wallH - 0.03, z);
     }
     return;
   }
@@ -990,7 +1109,7 @@ function addCeilingLights(room) {
   const n = Math.max(1, Math.floor((room.lx - 2) / 4.5));
   for (let i = 0; i < n; i++) {
     const x = b.x0 + 1.5 + (i + 0.5) * (room.lx - 3) / n;
-    for (const z of rows) strip(Math.min(2.4, (room.lx - 3) / n * 0.5), 0.22, x, WALL_H - 0.03, z);
+    for (const z of rows) strip(Math.min(2.4, (room.lx - 3) / n * 0.5), 0.22, x, wallH - 0.03, z);
   }
 }
 
@@ -1054,6 +1173,21 @@ function makeRedlineMesh(o) {
   return mesh;
 }
 
+function workLikeCount(work, data) {
+  return Number(data && data.likeCountByWork && data.likeCountByWork.get(String(work.id))) || 0;
+}
+function workLikedByMe(work, data) {
+  return !!(data && data.likedWorkIds && data.likedWorkIds.has(String(work.id)));
+}
+function makeSocialForWork(work, data) {
+  return makeSocialTexture(work, workCommentsOf(work, data), workLikeCount(work, data), workLikedByMe(work, data), data && data.commentLikeStats);
+}
+function workLabelMeta(work, data) {
+  const first = [fmtDate(work.shot_at || work.created_at), authorNameOf(work, data)].filter(Boolean).join('  ');
+  const tags = (work.tags || []).slice(0, 2).join(' · ');
+  return tags ? `${first}\n${tags}` : first;
+}
+
 function createItemMesh(item, work, data, opts) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x1a1612 }));
   mesh.position.set(item.lx, item.ly, item.lz);
@@ -1062,8 +1196,7 @@ function createItemMesh(item, work, data, opts) {
   mesh.userData.fileId = item.fileId;
   let panelRec = null;
   if (item.kind === 'title') {
-    const meta = [fmtDate(work.shot_at || work.created_at), authorNameOf(work, data), (work.tags || []).join(' · ')].filter(Boolean).join('  ');
-    const tex = makeLabelTexture(work.title || '无题', meta, bodyIsLong(work) ? '' : workBody(work));
+    const tex = makeLabelTexture(work.title || '无题', workLabelMeta(work, data), bodyIsLong(work) ? '' : workBody(work));
     mesh.material.map = tex; mesh.material.color.set(0xffffff); mesh.material.needsUpdate = true;
     mesh.scale.set(item.w, item.h, 1);
     mesh.userData.kind = 'title';
@@ -1072,9 +1205,15 @@ function createItemMesh(item, work, data, opts) {
     mesh.material.map = tex; mesh.material.color.set(0xffffff); mesh.material.needsUpdate = true;
     mesh.scale.set(item.w, item.h, 1);
     mesh.userData.kind = 'text';
+  } else if (item.kind === 'social') {
+    const tex = makeSocialForWork(work, data);
+    mesh.material.map = tex; mesh.material.color.set(0xffffff); mesh.material.needsUpdate = true;
+    mesh.scale.set(item.w, item.h, 1);
+    mesh.userData.kind = 'social';
+    mesh.userData.social = { workId: work.id, likeHeight: SOCIAL_LIKE_H / SOCIAL_H };
   } else {
     const file = data.fileById.get(item.fileId);
-    if (file) { panelRec = makePanelRec(mesh, work, file, item.w, item.h); }
+    if (file) { panelRec = makePanelRec(mesh, work, file, item.w, item.h, item.fit); }
     else { mesh.scale.set(item.w, item.h, 1); }
     mesh.userData.kind = 'image';
   }
@@ -1152,7 +1291,7 @@ function planHalls(data, savedLayouts) {
   const exLayout = buildExhibitionLayout(data);
   const ex = {
     key: 'ex', kind: 'ex', name: '我们的摄影展',
-    cx: 7 + exLayout.lx / 2, cz: 0, lx: exLayout.lx, lz: exLayout.lz, rot: Math.PI, wallT: 0.2,
+    cx: 7 + exLayout.lx / 2, cz: 0, lx: exLayout.lx, lz: exLayout.lz, rot: Math.PI, wallT: 0.2, h: EX_H,
     layout: exLayout, works: data.exhibition ? [data.exhibition] : [],
     doors: [{ side: 'w', a: -1.5, b: 1.5 }], wallSides: ['n', 's', 'w', 'e'],
   };
@@ -1284,6 +1423,121 @@ function computeBoardObstacles(room, layout, obstacles) {
   }
 }
 
+
+/* 原版摄影展厅的附加陈设：现场标题、两侧主题字、八条引语、前言/尾声立板、长凳、红线。
+   素材直接复用最初 HTML 版本里的透明文字图（存放在 hall/ex/）。 */
+const EX_OLD_MID = -38.15;
+const EX_QUOTE_SPOTS = [
+  { side: 'left', z: -28.8, i: 0 }, { side: 'left', z: -33.6, i: 4 },
+  { side: 'left', z: -40.0, i: 1 }, { side: 'left', z: -46.6, i: 5 },
+  { side: 'right', z: -30.4, i: 2 }, { side: 'right', z: -35.6, i: 6 },
+  { side: 'right', z: -42.2, i: 3 }, { side: 'right', z: -48.6, i: 7 },
+];
+const EX_REDLINE = [
+  [0, -24.5], [0.8, -27], [-0.2, -30], [-2.3, -33], [-2.4, -37], [-0.5, -40],
+  [2.3, -42.5], [2.4, -46], [0.6, -49], [0, -52],
+];
+
+function exAssetUrl(file) {
+  return new URL('../ex/' + file, import.meta.url).href;
+}
+function loadExTexture(file) {
+  const t = new THREE.TextureLoader().load(exAssetUrl(file));
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(ANISO, maxAniso);
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+function addExArt(parent, url, w, aspect, x, y, z, rotY, interactive) {
+  const mat = new THREE.MeshBasicMaterial({
+    map: loadExTexture(url), transparent: true, depthWrite: false, toneMapped: false,
+    side: THREE.FrontSide,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w / aspect), mat);
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = rotY;
+  parent.add(mesh);
+  if (interactive) { mesh.userData = interactive; state.interactive.push(mesh); }
+  return mesh;
+}
+function addLocalObstacle(parent, obstacles, x, z, hx, hz) {
+  const corners = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]
+    .map(([dx, dz]) => parent.localToWorld(new THREE.Vector3(x + dx, 0, z + dz)));
+  const xs = corners.map((v) => v.x), zs = corners.map((v) => v.z);
+  obstacles.push({ x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) });
+}
+
+function addExhibitionExtras(parent, room, data, obstacles) {
+  const L = room.lx;
+  const K = L / EX_OLD_LEN;
+  const ex = data.exhibition;
+  const workId = ex ? ex.id : null;
+  const farX = -L / 2 + 0.08;
+  const sideZ = EX_LZ / 2 - 0.025;
+  const qw = 3.0;
+
+  // 尽头：现场标题 + 两列主题字
+  addExArt(parent, 'onsite_title.webp', 3.4, 4.1667, farX, 3.33, 0, Math.PI / 2, { kind: 'ex-intro', workId });
+  addExArt(parent, 'side_theme_1.webp', 0.92, 0.3182, farX, 2.08, 3.15, Math.PI / 2);
+  addExArt(parent, 'side_theme_2.webp', 0.92, 0.3182, farX, 2.08, -3.15, Math.PI / 2);
+
+  // 两侧墙：八条引语
+  for (const q of EX_QUOTE_SPOTS) {
+    const x = (q.z - EX_OLD_MID) * K;
+    const left = q.side === 'left';
+    addExArt(parent, `quote_${q.i + 1}.webp`, qw, 5.2941, x, 3.16, left ? sideZ : -sideZ,
+      left ? Math.PI : 0);
+  }
+
+  // 画轨
+  const railMat = new THREE.MeshStandardMaterial({ color: 0xa8a39b, roughness: 0.8 });
+  for (const sz of [1, -1]) {
+    const rail = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(6, L - 4), 0.018), railMat);
+    rail.position.set(0, 2.06, sz * (sideZ - 0.008));
+    rail.rotation.y = sz > 0 ? Math.PI : 0;
+    parent.add(rail);
+  }
+
+  // 入口两侧：前言 / 尾声立板（朝向入口）
+  const boardX = L / 2 - 3.4;
+  const boardMat = new THREE.MeshStandardMaterial({ color: 0xf7f6f2, roughness: 0.9 });
+  const addBoard = (url, aspect, z, width) => {
+    const h = width / aspect;
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.12, h + 0.08, width + 0.1), boardMat);
+    box.position.set(boardX, h / 2 + 0.05, z);
+    parent.add(box);
+    addExArt(parent, url, width, aspect, boardX + 0.068, h / 2 + 0.05, z, Math.PI / 2,
+      { kind: 'ex-intro', workId });
+    addLocalObstacle(parent, obstacles, boardX, z, 0.2, width / 2 + 0.12);
+  };
+  addBoard('ex_preface.webp', 0.8418, 3.85, 2.05);
+  addBoard('ex_afterword.webp', 1.2797, -3.85, 2.05);
+
+  // 两条长凳（原版位置按展厅比例缩放）
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0xb29a7d, roughness: 0.58, metalness: 0.02 });
+  for (const bx of [5.95 * K, -6.35 * K]) {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.075, 2.4), woodMat);
+    seat.position.set(bx, 0.455, 0);
+    parent.add(seat);
+    for (const lz of [-1.02, 1.02]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.07), woodMat);
+      leg.position.set(bx, 0.23, lz);
+      parent.add(leg);
+    }
+    addLocalObstacle(parent, obstacles, bx, 0, 0.3, 1.28);
+  }
+
+  // 红线：沿用原版在展厅内的折线路径
+  const pts = EX_REDLINE.map(([ox, oz]) => new THREE.Vector3((oz - EX_OLD_MID) * K, 0.027, -ox));
+  const line = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.35), 240, 0.014, 6, false),
+    new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.45, metalness: 0, emissive: 0x260004, emissiveIntensity: 0.4 }),
+  );
+  parent.add(line);
+}
+
 function addRoomContent(room, data, obstacles) {
   if (!room.layout) return;
   const parent = new THREE.Group();
@@ -1302,6 +1556,7 @@ function addRoomContent(room, data, obstacles) {
     state.unitSpots.get(work.id).push({ x: pos.x, z: pos.z, nx, nz, room, width: unit.width });
   }
   computeBoardObstacles(room, room.layout, obstacles);
+  if (room.kind === 'ex') addExhibitionExtras(parent, room, data, obstacles);
 }
 
 function buildWalk(rooms) {
@@ -1356,15 +1611,32 @@ function buildPublicHall(data, layoutRows) {
 
   for (const r of rooms) {
     const b = roomBounds(r);
-    addFloorCeil(b.x0, b.x1, b.z0, b.z1, WALL_H);
-    for (const side of r.wallSides) addRoomSide(b, side, r.doors || [], r.wallT || 0.22);
+    addFloorCeil(b.x0, b.x1, b.z0, b.z1, r.h || WALL_H);
+    // 作者厅/摄影厅靠走廊、序厅的入口墙由走廊/序厅那一侧来建，避免两层墙叠在一起穿模
+    const sharedDoor = (r.kind === 'author' || r.kind === 'ex') && r.doors && r.doors[0] ? r.doors[0].side : null;
+    for (const side of r.wallSides) {
+      if (side === sharedDoor) continue;
+      addRoomSide(b, side, r.doors || [], r.wallT || 0.22, r.h || WALL_H);
+    }
+    if (sharedDoor) addSharedDoorBase(r, sharedDoor, r.kind === 'ex' ? lobby.wallT : corridor.wallT);
     addCeilingLights(r);
   }
 
   // 序厅横幅
   addBanner(makeBannerTexture('LuDao 文学社 · 三维展厅', '每个人的作品，都在自己的展厅里'), 6.2, 1.3, 0, 3.82, -9 + 0.05, 0);
   addBanner(makeBannerTexture('观展路线', '东 · 摄影展 / 北 · 走廊展厅 / 尽头 · 论坛'), 4.6, 1.0, -7 + 0.05, 3.85, 0, Math.PI / 2);
-  addBanner(makeBannerTexture('我们的摄影展', '东厅 · 版面按顺序挂放'), 4.6, 1.0, 7 - 0.05, 3.85, 0, -Math.PI / 2);
+  // 原版《我们的摄影展》门楣横幅（沿用最初 HTML 里的图）
+  {
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.6, 4.6 / 3.2692),
+      new THREE.MeshBasicMaterial({ map: loadExTexture('exbanner.webp') }),
+    );
+    mesh.position.set(7 - 0.05, 3.78, 0);
+    mesh.rotation.y = -Math.PI / 2;
+    const exWork = data.exhibition;
+    if (exWork) { mesh.userData.workId = exWork.id; mesh.userData.kind = 'ex-banner'; state.interactive.push(mesh); }
+    sceneRoot.add(mesh);
+  }
   addBanner(makeBannerTexture('文字与影像', 'LuDao Literature Society'), 6.6, 1.4, 0, 3.65, 9 - 0.05, Math.PI);
 
   // 论坛文字牌（帖子牌上带着评论）
@@ -1384,9 +1656,9 @@ function buildPublicHall(data, layoutRows) {
 
   // 位置：首次进入在序厅，重建时保留玩家位置
   if (!wasBuilt) {
-    player.x = 0; player.z = 4; player.yaw = 0; player.pitch = 0;
+    player.x = 0; player.z = 4; player.yaw = 0; player.pitch = 0; player.y = 0; player.vy = 0;
   } else if (!isWalkable(player.x, player.z)) {
-    player.x = 0; player.z = 4; player.yaw = 0; player.pitch = 0;
+    player.x = 0; player.z = 4; player.yaw = 0; player.pitch = 0; player.y = 0; player.vy = 0;
   }
 
   buildIndex(data);
@@ -1398,7 +1670,9 @@ function buildPublicHall(data, layoutRows) {
 }
 
 /* ================= 行走控制器 ================= */
-const player = { x: 0, z: 4, yaw: 0, pitch: 0, h: 1.65 };
+const player = { x: 0, z: 4, yaw: 0, pitch: 0, h: 1.75, y: 0, vy: 0 };
+let sprintOn = false;
+const JUMP_V = 4.6, GRAVITY = 15.5;
 const keys = new Set();
 let joy = { x: 0, y: 0, active: false, id: null };
 let dragging = false, lastX = 0, lastY = 0, moved = 0, lastPointerId = null;
@@ -1415,6 +1689,13 @@ function isWalkable(x, z) {
   return true;
 }
 
+function jumpPlayer() {
+  if (!state.built) return;
+  const viewer = $('#viewer');
+  if (viewer && !viewer.hidden) return;
+  if (player.y > 0.001 || player.vy > 0) return;
+  player.vy = JUMP_V;
+}
 function teleportTo(px, pz, yaw, pitch = 0) {
   if (!isWalkable(px, pz)) {
     const tries = [[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7], [1.4, 0], [-1.4, 0], [0, 1.4], [0, -1.4], [2, 0], [-2, 0], [0, 2], [0, -2]];
@@ -1423,6 +1704,7 @@ function teleportTo(px, pz, yaw, pitch = 0) {
     if (!ok) return false;
   }
   player.x = px; player.z = pz; player.yaw = yaw; if (pitch != null) player.pitch = pitch;
+  player.y = 0; player.vy = 0;
   return true;
 }
 
@@ -1449,6 +1731,11 @@ function sightBlockedFrom(x1, z1, x2, z2) {
 }
 
 function teleportToWork(workId) {
+  // 摄影展有五十九个画面，从目录点进来时站在展厅入口，而不是随机贴到某一块版面前
+  if (state.data && state.data.exhibition && state.data.exhibition.id === workId) {
+    const exRoom = state.rooms.find((r) => r.kind === 'ex');
+    if (exRoom) { teleportToRoom(exRoom); return true; }
+  }
   const spots = state.unitSpots.get(workId) || [];
   for (const s of spots) {
     const vTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -1487,7 +1774,11 @@ function teleportToPost(postId) {
 
 if (!CURATE) {
   window.addEventListener('keydown', (e) => {
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (e.code === 'Space' && !(e.target && e.target.closest && e.target.closest('#viewer'))) e.preventDefault();
     keys.add(e.code);
+    if (e.code === 'Space' && !e.repeat) jumpPlayer();
     if (e.code === 'Escape') { closeViewer(); $('#index-panel').hidden = true; }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -1536,6 +1827,22 @@ if (!CURATE) {
     joyEl.addEventListener('pointerup', endJoy);
     joyEl.addEventListener('pointercancel', endJoy);
   }
+  const sprintBtn = $('#btn-sprint');
+  if (sprintBtn) {
+    sprintBtn.addEventListener('click', () => {
+      sprintOn = !sprintOn;
+      sprintBtn.classList.toggle('on', sprintOn);
+      sprintBtn.setAttribute('aria-pressed', sprintOn ? 'true' : 'false');
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    });
+  }
+  const jumpBtn = $('#btn-jump');
+  if (jumpBtn) {
+    jumpBtn.addEventListener('click', () => {
+      jumpPlayer();
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    });
+  }
 }
 
 function handleTap(clientX, clientY) {
@@ -1549,7 +1856,92 @@ function handleTap(clientX, clientY) {
   const obj = hits[0].object;
   const ud = obj.userData || {};
   if (ud.kind === 'post') { openViewer({ post: (state.data.posts || []).find((p) => p.id === ud.postId) }); return; }
+  if (ud.kind === 'social' && hits[0].point && typeof obj.worldToLocal === 'function') {
+    // 互动牌底部（约 15%）是点赞区，其余部分打开查看器
+    const local = obj.worldToLocal(hits[0].point.clone());
+    const frac = (ud.social && ud.social.likeHeight) || (SOCIAL_LIKE_H / SOCIAL_H);
+    if (local.y < -0.5 + frac) { toggleWorkLike(ud.workId); return; }
+  }
   if (ud.workId) openWorkViewer(ud.workId, ud.fileId);
+}
+
+
+/* ================= 作品点赞 / 评论点赞（与主站同一张表） ================= */
+function hallToast(msg, kind = '') {
+  const el = $('#hall-toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.className = 'hall-toast show' + (kind ? ' ' + kind : '');
+  clearTimeout(hallToast._t);
+  hallToast._t = setTimeout(() => { el.classList.remove('show'); }, 2600);
+}
+function canLikeNow() {
+  if (USER && USER.id) return true;
+  hallToast('点赞要先在网站登录；点右上角小房子回主站登录后再回来。', 'bad');
+  return false;
+}
+function refreshWorkWallTextures(workId) {
+  if (!state.data) return;
+  const work = state.data.works.find((w) => w.id === workId);
+  if (!work) return;
+  for (const mesh of state.interactive) {
+    if (!mesh.userData || mesh.userData.workId !== workId) continue;
+    let tex = null;
+    if (mesh.userData.kind === 'title') tex = makeLabelTexture(work.title || '无题', workLabelMeta(work, state.data), bodyIsLong(work) ? '' : workBody(work));
+    else if (mesh.userData.kind === 'social') tex = makeSocialForWork(work, state.data);
+    if (!tex) continue;
+    const old = mesh.material.map;
+    mesh.material.map = tex;
+    mesh.material.needsUpdate = true;
+    if (old && old.dispose) old.dispose();
+  }
+}
+async function toggleWorkLike(workId) {
+  if (!state.data) return;
+  if (!canLikeNow()) return;
+  const work = state.data.works.find((w) => w.id === workId);
+  if (!work) return;
+  const k = String(workId);
+  const liked = state.data.likedWorkIds.has(k);
+  try {
+    if (liked) {
+      await api(`likes?work_id=eq.${workId}&user_id=eq.${encodeURIComponent(USER.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
+      state.data.likedWorkIds.delete(k);
+      state.data.likeCountByWork.set(k, Math.max(0, (state.data.likeCountByWork.get(k) || 1) - 1));
+    } else {
+      await api('likes', { method: 'POST', prefer: 'return=minimal', body: { work_id: workId, user_id: USER.id } });
+      state.data.likedWorkIds.add(k);
+      state.data.likeCountByWork.set(k, (state.data.likeCountByWork.get(k) || 0) + 1);
+    }
+    work.like_count = state.data.likeCountByWork.get(k) || 0;
+    refreshWorkWallTextures(workId);
+    if (viewerMode === 'work' && viewerWork && viewerWork.id === workId) renderWorkReactions(viewerWork);
+    hallToast(liked ? '已取消点赞' : '已点赞，记录在网站里了');
+  } catch (e) {
+    hallToast('点赞失败：' + (e && e.message || '网络错误'), 'bad');
+  }
+}
+async function toggleCommentLike(kind, commentId) {
+  if (!state.data) return;
+  if (!canLikeNow()) return;
+  const key = String(commentId);
+  const st = state.data.commentLikeStats.get(key) || { likes: 0, mine: false };
+  try {
+    if (st.mine) {
+      await api(`comment_likes?kind=eq.${encodeURIComponent(kind)}&comment_id=eq.${commentId}&user_id=eq.${encodeURIComponent(USER.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
+      st.likes = Math.max(0, (st.likes || 1) - 1); st.mine = false;
+    } else {
+      await api('comment_likes', { method: 'POST', prefer: 'return=minimal', body: { kind, comment_id: commentId, user_id: USER.id } });
+      st.likes = (st.likes || 0) + 1; st.mine = true;
+    }
+    state.data.commentLikeStats.set(key, st);
+    if (viewerMode === 'work' && viewerWork) {
+      renderWorkComments(viewerWork);
+      refreshWorkWallTextures(viewerWork.id);
+    }
+  } catch (e) {
+    hallToast('评论点赞失败：' + (e && e.message || '网络错误'), 'bad');
+  }
 }
 
 /* ================= 查看器 ================= */
@@ -1565,6 +1957,7 @@ function viewerEls() {
     root: $('#viewer'), stage: $('#viewer-stage'), img: $('#viewer-img'), title: $('#viewer-title'),
     kicker: $('#viewer-kicker'), count: $('#viewer-count'), meta: $('#viewer-meta'), text: $('#viewer-text'),
     comments: $('#viewer-comments'), open: $('#viewer-open'), info: $('#viewer-info'),
+    reactions: $('#viewer-reactions'), like: $('#viewer-like'), likeNote: $('#viewer-like-note'),
   };
 }
 
@@ -1607,6 +2000,46 @@ function renderViewerComments(post) {
   });
 }
 
+function renderWorkReactions(work) {
+  const v = viewerEls();
+  if (!v.reactions) return;
+  if (!work) { v.reactions.hidden = true; return; }
+  v.reactions.hidden = false;
+  const liked = workLikedByMe(work, state.data);
+  v.like.textContent = `${liked ? '♥' : '♡'} ${workLikeCount(work, state.data)}`;
+  v.like.classList.toggle('on', liked);
+  v.like.setAttribute('aria-pressed', liked ? 'true' : 'false');
+  v.likeNote.textContent = liked ? '已喜欢，记录在网站里' : '点一下点赞（记录在网站里）';
+}
+function renderWorkComments(work) {
+  const v = viewerEls();
+  if (!work) { v.comments.hidden = true; v.comments.replaceChildren(); return; }
+  const rows = workCommentsOf(work, state.data);
+  v.comments.hidden = false;
+  v.comments.replaceChildren();
+  v.comments.append(h('h4', {}, rows.length ? `评论（${rows.length}）` : '评论'));
+  if (!rows.length) { v.comments.append(h('div', { class: 'viewer-empty' }, '还没有评论。')); return; }
+  const byId = {};
+  rows.forEach((c) => { byId[c.id] = c; });
+  const tops = rows.filter((c) => !c.parent_id || !byId[c.parent_id]);
+  const kidsOf = (id) => rows.filter((c) => c.parent_id === id);
+  const node = (c, isChild) => {
+    const parent = c.parent_id ? byId[c.parent_id] : null;
+    const st = state.data.commentLikeStats.get(String(c.id)) || { likes: 0, mine: false };
+    return h('div', { class: 'viewer-comment' + (isChild ? ' is-child' : '') },
+      h('div', { class: 'vc-meta' }, `${c.nickname || '匿名'} · ${fmtDate(c.created_at)}` + (parent ? ` · 回复 @${parent.nickname || '匿名'}` : '')),
+      h('div', { class: 'vc-body' }, c.body || ''),
+      h('div', { class: 'vc-actions' },
+        h('button', {
+          class: 'vc-like' + (st.mine ? ' on' : ''), type: 'button', 'aria-label': '点赞这条评论',
+          onclick: () => toggleCommentLike('work_comment', c.id),
+        }, `${st.mine ? '❤' : '♡'} ${st.likes || 0}`),
+      ),
+    );
+  };
+  tops.forEach((c) => { v.comments.append(node(c, false)); kidsOf(c.id).forEach((k) => v.comments.append(node(k, true))); });
+}
+
 function openViewer({ post }) {
   const v = viewerEls();
   viewerMode = 'post'; viewerPost = post || null; viewerWork = null; viewerList = []; viewerIdx = -1;
@@ -1621,6 +2054,7 @@ function openViewer({ post }) {
   v.text.textContent = (post && post.body) || '';
   v.img.removeAttribute('src');
   v.open.hidden = true;
+  if (v.reactions) v.reactions.hidden = true;
   renderViewerComments(post);
 }
 
@@ -1656,12 +2090,14 @@ function showViewer() {
     v.text.textContent = (p && p.body) || '';
     v.img.removeAttribute('src');
     v.open.hidden = true;
+    if (v.reactions) v.reactions.hidden = true;
     renderViewerComments(p);
     return;
   }
   v.meta.textContent = [fmtDate(w && (w.shot_at || w.created_at)), authorNameOf(w, state.data)].filter(Boolean).join(' · ');
   v.text.textContent = (w && w.body) || '';
-  renderViewerComments(null);
+  renderWorkReactions(w);
+  renderWorkComments(w);
   v.count.textContent = viewerList.length > 1 ? `${viewerIdx + 1} / ${viewerList.length}` : '';
   if (!hasImg) {
     v.img.removeAttribute('src');
@@ -1689,6 +2125,8 @@ function stepViewer(delta) {
 }
 
 $('#viewer-close').addEventListener('click', closeViewer);
+const viewerLikeBtn = $('#viewer-like');
+if (viewerLikeBtn) viewerLikeBtn.addEventListener('click', () => { if (viewerMode === 'work' && viewerWork) toggleWorkLike(viewerWork.id); });
 $('#viewer-prev').addEventListener('click', () => stepViewer(-1));
 $('#viewer-next').addEventListener('click', () => stepViewer(1));
 $('#viewer-info-btn').addEventListener('click', () => { $('#viewer').classList.toggle('hide-info'); });
@@ -1855,8 +2293,8 @@ function tickFps(now) {
     const fps = fpsN * 1000 / (now - fpsT);
     fpsT = now; fpsN = 0;
     if (document.hidden) return;
-    if (fps < 26 && pixelRatio > 1 && now - lastRatioChange > 3000) {
-      pixelRatio = Math.max(1, pixelRatio - 0.25);
+    if (fps < 24 && pixelRatio > MIN_RATIO && now - lastRatioChange > 4000) {
+      pixelRatio = Math.max(MIN_RATIO, pixelRatio - 0.25);
       lastRatioChange = now; applyPixelRatio(); resize();
     } else if (fps > 56 && pixelRatio < TARGET_RATIO && now - lastRatioChange > 8000) {
       pixelRatio = Math.min(TARGET_RATIO, pixelRatio + 0.25);
@@ -1870,15 +2308,23 @@ function animateWalk(now) {
   requestAnimationFrame(animateWalk);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
 
-  const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? 6.2 : 3.5;
+  const viewing = !$('#viewer').hidden;
+  const speed = (sprintOn || keys.has('ShiftLeft') || keys.has('ShiftRight')) ? 6.2 : 3.5;
   let fwd = 0, strafe = 0;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) fwd -= 1;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) strafe -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) strafe += 1;
-  if (joy.active) { fwd -= joy.y; strafe += joy.x; }
+  if (!viewing) {
+    if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) fwd -= 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) strafe -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) strafe += 1;
+    if (joy.active) { fwd -= joy.y; strafe += joy.x; }
+  }
   const len = Math.hypot(fwd, strafe);
   if (len > 1) { fwd /= len; strafe /= len; }
+  if (player.y > 0 || player.vy > 0) {
+    player.vy -= GRAVITY * dt;
+    player.y += player.vy * dt;
+    if (player.y <= 0) { player.y = 0; player.vy = 0; }
+  }
   if (fwd || strafe) {
     const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
     const vx = (-sin * fwd + cos * strafe) * speed * dt;
@@ -1888,7 +2334,7 @@ function animateWalk(now) {
     if (isWalkable(player.x, nz)) player.z = nz;
   }
 
-  camera.position.set(player.x, player.h, player.z);
+  camera.position.set(player.x, player.h + player.y, player.z);
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
   updateZone();
@@ -2166,7 +2612,7 @@ function buildInspector() {
     const rec = ed.unitRecs.get(sel.unitId); if (!rec) return;
     const it = rec.items.find((x) => x.idx === sel.itemIdx); if (!it) return;
     const item = it.item, u = rec.unit, lim = unitLimit(u);
-    const what = item.kind === 'title' ? '标题牌' : item.kind === 'text' ? '文字牌' : '图片';
+    const what = item.kind === 'title' ? '标题牌' : item.kind === 'text' ? '文字牌' : item.kind === 'social' ? '互动牌' : '图片';
     add(head(`${what} · 《${rec.work.title || '无题'}》`,
       back('← 整体单元', () => selectUnit(u.id)), focusBtn));
     add(h('p', { class: 'cu-hint' }, '拖动这张画面可以移动它；下面的滑杆可以调大小、平面旋转和朝向。'));
