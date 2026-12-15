@@ -3,7 +3,9 @@ import * as THREE from './three.module.min.js';
 /* ================= 配置与数据 ================= */
 const SB = 'https://kcthejkzkafucfbxsixs.supabase.co';
 const KEY = 'sb_publishable_1BmprGWRpClNjXSHVRyO6A_Pwim2lYz';
-const CURATE = new URLSearchParams(location.search).has('curate');
+const HALL_OFFLINE = (typeof window !== 'undefined' && window.__HALL_OFFLINE__) || null;
+const OFFLINE = !!HALL_OFFLINE;
+const CURATE = !OFFLINE && new URLSearchParams(location.search).has('curate');
 const USER = (() => { try { return JSON.parse(localStorage.getItem('user') || 'null'); } catch (_) { return null; } })();
 let authToken = (USER && USER.jwt) || KEY;
 
@@ -53,23 +55,25 @@ async function api(q, opts = {}) {
   try { return JSON.parse(txt); } catch (_) { return null; }
 }
 
-const fileUrl = (p) => `${SB}/storage/v1/object/public/uploads/` + String(p || '').split('/').map(encodeURIComponent).join('/');
+const fileUrl = (p) => {
+  const v = String(p || '');
+  if (/^data:/.test(v)) return v;
+  return `${SB}/storage/v1/object/public/uploads/` + v.split('/').map(encodeURIComponent).join('/');
+};
 
 function naturalName(a, b) {
   return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN', { numeric: true, sensitivity: 'base' });
 }
 
-async function fetchData() {
-  const [works, files, profiles, posts, replies, workComments, likes, commentLikes] = await Promise.all([
-    api('works?select=id,title,body,tags,shot_at,created_at,owner,batch_id,view_count,sort_at&is_hidden=eq.false&order=sort_at.desc,id.desc&limit=300'),
-    api('files?select=id,name,path,thumb_path,mime,size,batch_id,created_at&is_hidden=eq.false&order=created_at.asc&limit=1500'),
-    api('profiles?select=id,nickname,bio,avatar_url&limit=300'),
-    api('posts?select=id,title,body,nickname,owner,created_at&is_hidden=eq.false&order=created_at.desc&limit=60'),
-    api('replies?select=id,post_id,nickname,body,created_at&is_hidden=eq.false&order=created_at.asc&limit=2000').catch(() => []),
-    api('work_comments?select=id,work_id,nickname,body,parent_id,created_at&is_hidden=eq.false&order=created_at.asc&limit=5000').catch(() => []),
-    api('likes?select=work_id,user_id&limit=5000').catch(() => []),
-    api('comment_likes?select=kind,comment_id,user_id&limit=5000').catch(() => []),
-  ]);
+function buildHallData(raw) {
+  const works = raw.works || [];
+  const files = raw.files || [];
+  const profiles = raw.profiles || [];
+  const posts = raw.posts || [];
+  const replies = raw.replies || [];
+  const workComments = raw.workComments || [];
+  const likes = raw.likes || [];
+  const commentLikes = raw.commentLikes || [];
   const filesByBatch = {};
   files.forEach((f) => { (filesByBatch[f.batch_id] = filesByBatch[f.batch_id] || []).push(f); });
   // 同一作品里的文件名通常带 01/02/03 这样的编号，按文件名自然排序，别按上传时间打乱
@@ -77,22 +81,22 @@ async function fetchData() {
   const fileById = new Map(files.map((f) => [f.id, f]));
   const profById = {}; profiles.forEach((p) => { profById[p.id] = p; });
   const repliesByPost = {};
-  (replies || []).forEach((r) => { (repliesByPost[r.post_id] = repliesByPost[r.post_id] || []).push(r); });
+  replies.forEach((r) => { (repliesByPost[r.post_id] = repliesByPost[r.post_id] || []).push(r); });
   // 作品评论 / 点赞 / 评论点赞（墙上的互动牌和查看器的侧栏共用）
   const workCommentsByWork = {};
-  (workComments || []).forEach((c) => {
+  workComments.forEach((c) => {
     const k = String(c.work_id);
     (workCommentsByWork[k] = workCommentsByWork[k] || []).push(c);
   });
   const likeCountByWork = new Map();
   const likedWorkIds = new Set();
-  (likes || []).forEach((l) => {
+  likes.forEach((l) => {
     const k = String(l.work_id);
     likeCountByWork.set(k, (likeCountByWork.get(k) || 0) + 1);
     if (USER && USER.id && String(l.user_id) === String(USER.id)) likedWorkIds.add(k);
   });
   const commentLikeStats = new Map();
-  (commentLikes || []).forEach((l) => {
+  commentLikes.forEach((l) => {
     if (l.kind !== 'work_comment') return;
     const k = String(l.comment_id);
     const st = commentLikeStats.get(k) || { likes: 0, mine: false };
@@ -111,12 +115,59 @@ async function fetchData() {
     (authorWorks[key] = authorWorks[key] || []).push(w);
   });
   const fileByIdFor = (w) => (filesByBatch[w && w.batch_id] || []).filter(isImg);
-  return { works, files, profiles, posts, replies: replies || [], repliesByPost, filesByBatch, fileById, profById, isImg, exhibition, philiaId, authorWorks, fileByIdFor, workCommentsByWork, likeCountByWork, likedWorkIds, commentLikeStats };
+  const data = { works, files, profiles, posts, replies, repliesByPost, filesByBatch, fileById, profById, isImg, exhibition, philiaId, authorWorks, fileByIdFor, workCommentsByWork, likeCountByWork, likedWorkIds, commentLikeStats };
+  if (OFFLINE) applyOfflineLocalLikes(data);
+  return data;
+}
+
+async function fetchData() {
+  if (OFFLINE) return buildHallData(HALL_OFFLINE.data || HALL_OFFLINE);
+  const [works, files, profiles, posts, replies, workComments, likes, commentLikes] = await Promise.all([
+    api('works?select=id,title,body,tags,shot_at,created_at,owner,batch_id,view_count,sort_at&is_hidden=eq.false&order=sort_at.desc,id.desc&limit=300'),
+    api('files?select=id,name,path,thumb_path,mime,size,batch_id,created_at&is_hidden=eq.false&order=created_at.asc&limit=1500'),
+    api('profiles?select=id,nickname,bio,avatar_url&limit=300'),
+    api('posts?select=id,title,body,nickname,owner,created_at&is_hidden=eq.false&order=created_at.desc&limit=60'),
+    api('replies?select=id,post_id,nickname,body,created_at&is_hidden=eq.false&order=created_at.asc&limit=2000').catch(() => []),
+    api('work_comments?select=id,work_id,nickname,body,parent_id,created_at&is_hidden=eq.false&order=created_at.asc&limit=5000').catch(() => []),
+    api('likes?select=work_id,user_id&limit=5000').catch(() => []),
+    api('comment_likes?select=kind,comment_id,user_id&limit=5000').catch(() => []),
+  ]);
+  return buildHallData({ works, files, profiles, posts, replies, workComments, likes, commentLikes });
+}
+
+/* 离线版没有账号：点赞保存在这台电脑的 localStorage 里，只影响离线文件本身 */
+const OFFLINE_LIKES_KEY = 'hall_offline_liked_works';
+const OFFLINE_COMMENT_LIKES_KEY = 'hall_offline_liked_comments';
+function readOfflineLikes(key) {
+  try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch (_) { return []; }
+}
+function applyOfflineLocalLikes(data) {
+  const seenComments = new Set();
+  Object.values(data.workCommentsByWork).forEach((rows) => rows.forEach((c) => seenComments.add(String(c.id))));
+  readOfflineLikes(OFFLINE_LIKES_KEY).forEach((k) => {
+    if (!data.works.some((w) => String(w.id) === k)) return;
+    data.likedWorkIds.add(k);
+    data.likeCountByWork.set(k, (data.likeCountByWork.get(k) || 0) + 1);
+  });
+  readOfflineLikes(OFFLINE_COMMENT_LIKES_KEY).forEach((k) => {
+    if (!seenComments.has(k)) return;
+    const st = data.commentLikeStats.get(k) || { likes: 0, mine: false };
+    st.likes += 1; st.mine = true;
+    data.commentLikeStats.set(k, st);
+  });
+}
+function persistOfflineLikes(data) {
+  if (!OFFLINE) return;
+  try {
+    localStorage.setItem(OFFLINE_LIKES_KEY, JSON.stringify([...data.likedWorkIds]));
+    const comments = [...data.commentLikeStats.entries()].filter(([, st]) => st.mine).map(([id]) => id);
+    localStorage.setItem(OFFLINE_COMMENT_LIKES_KEY, JSON.stringify(comments));
+  } catch (_) { /* 文件被浏览器禁用本地存储时忽略 */ }
 }
 
 /* 一个作品里的图片：按文件名自然顺序（把 01、02、03 排对） */
 function imagesForWork(work, data) {
-  if (!work) return [];
+  if (!work || !work.batch_id) return [];
   return (data.filesByBatch[work.batch_id] || []).filter(data.isImg).slice().sort(naturalName);
 }
 
@@ -165,6 +216,10 @@ function authorNameOf(work, data) {
 }
 
 async function fetchPublicLayouts() {
+  if (OFFLINE) {
+    const rows = HALL_OFFLINE.layouts || [];
+    return Array.isArray(rows) ? rows : [];
+  }
   try {
     const rows = await api('hall_layouts?select=owner,layout,updated_at&is_public=eq.true&limit=300');
     return Array.isArray(rows) ? rows : [];
@@ -475,8 +530,8 @@ const ROOM_LZ = 24;          // 每个作者厅的宽度（z 方向），展板�
 const CORRIDOR_W = 6;
 const BOARD_THICK = 0.12;
 // 两排：先上排后下排，照片按作品原始顺序从左上读到右下；上下都留白，不再顶满墙
-const UNIT_ROWS = [{ h: 1.45, y: 3.62 }, { h: 1.95, y: 1.55 }];
-const IMAGE_FIT = 0.88;      // 照片在挂画框内再缩一点，四周留出墙面
+const UNIT_ROWS = [{ h: 1.4, y: 3.58 }, { h: 1.8, y: 1.5 }];
+const IMAGE_FIT = 0.78;      // 照片在挂画框内再缩一点，上下左右留出更多墙面
 const ITEM_GAP = 0.3;
 const IMG_BOX_ASPECT = 1.5;
 const TEXT_BOX_ASPECT = 1.0;
@@ -649,8 +704,9 @@ function makeSurfaces(nb, D, objects) {
 /* 自动把作品单元排进房间；房间长度随作品增多而变长，展板间距固定留宽 */
 function packIntoRoom(units) {
   const LZ = ROOM_LZ;
-  const gap = 0.45;
-  const need = units.reduce((s, u) => s + u.width + gap, 0.9);
+  const gap = 1.4;       // 每个作品单元之间留 1.4m，避免相邻作品混在一起
+  const edge = 0.6;      // 墙面两端也留白
+  const need = units.reduce((s, u) => s + u.width + gap, edge * 2);
   const capacityFor = (nb, D) => 2 * D + LZ + nb * 2 * (nb > 0 ? boardLengthFor(D) : 0);
   let best = null;
   for (const nb of [0, 2]) {
@@ -665,14 +721,14 @@ function packIntoRoom(units) {
   for (let attempt = 0; attempt < 60; attempt++) {
     const objects = [];
     const surfaces = makeSurfaces(best.nb, best.D, objects);
-    const used = surfaces.map(() => 0.4);
+    const used = surfaces.map(() => edge);
     const placed = [];
     let ok = true;
     for (const u of units) {
       let done = false;
       for (let i = 0; i < surfaces.length; i++) {
         const s = surfaces[i];
-        if (used[i] + u.width + 0.4 <= s.len) {
+        if (used[i] + u.width + edge <= s.len) {
           const t = used[i] + u.width / 2;
           const x = s.ox + s.dx * t + s.nx * 0.03;
           const z = s.oz + s.dz * t + s.nz * 0.03;
@@ -1439,6 +1495,7 @@ const EX_REDLINE = [
 ];
 
 function exAssetUrl(file) {
+  if (OFFLINE && HALL_OFFLINE.exAssets && HALL_OFFLINE.exAssets[file]) return HALL_OFFLINE.exAssets[file];
   return new URL('../ex/' + file, import.meta.url).href;
 }
 function loadExTexture(file) {
@@ -1509,6 +1566,9 @@ function addExhibitionExtras(parent, room, data, obstacles) {
     box.position.set(boardX, h / 2 + 0.05, z);
     parent.add(box);
     addExArt(parent, url, width, aspect, boardX + 0.068, h / 2 + 0.05, z, Math.PI / 2,
+      { kind: 'ex-intro', workId });
+    // 背面也印上同一段策展文字，避免从展厅里回望时看到两块空白板
+    addExArt(parent, url, width, aspect, boardX - 0.068, h / 2 + 0.05, z, -Math.PI / 2,
       { kind: 'ex-intro', workId });
     addLocalObstacle(parent, obstacles, boardX, z, 0.2, width / 2 + 0.12);
   };
@@ -1876,6 +1936,7 @@ function hallToast(msg, kind = '') {
   hallToast._t = setTimeout(() => { el.classList.remove('show'); }, 2600);
 }
 function canLikeNow() {
+  if (OFFLINE) return true;
   if (USER && USER.id) return true;
   hallToast('点赞要先在网站登录；点右上角小房子回主站登录后再回来。', 'bad');
   return false;
@@ -1903,6 +1964,21 @@ async function toggleWorkLike(workId) {
   if (!work) return;
   const k = String(workId);
   const liked = state.data.likedWorkIds.has(k);
+  if (OFFLINE) {
+    if (liked) {
+      state.data.likedWorkIds.delete(k);
+      state.data.likeCountByWork.set(k, Math.max(0, (state.data.likeCountByWork.get(k) || 1) - 1));
+    } else {
+      state.data.likedWorkIds.add(k);
+      state.data.likeCountByWork.set(k, (state.data.likeCountByWork.get(k) || 0) + 1);
+    }
+    work.like_count = state.data.likeCountByWork.get(k) || 0;
+    persistOfflineLikes(state.data);
+    refreshWorkWallTextures(workId);
+    if (viewerMode === 'work' && viewerWork && viewerWork.id === workId) renderWorkReactions(viewerWork);
+    hallToast(liked ? '已取消点赞（仅本机）' : '已点赞（离线版只保存在这台电脑）');
+    return;
+  }
   try {
     if (liked) {
       await api(`likes?work_id=eq.${workId}&user_id=eq.${encodeURIComponent(USER.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
@@ -1926,6 +2002,14 @@ async function toggleCommentLike(kind, commentId) {
   if (!canLikeNow()) return;
   const key = String(commentId);
   const st = state.data.commentLikeStats.get(key) || { likes: 0, mine: false };
+  if (OFFLINE) {
+    if (st.mine) { st.likes = Math.max(0, (st.likes || 1) - 1); st.mine = false; }
+    else { st.likes = (st.likes || 0) + 1; st.mine = true; }
+    state.data.commentLikeStats.set(key, st);
+    persistOfflineLikes(state.data);
+    if (viewerMode === 'work' && viewerWork) { renderWorkComments(viewerWork); refreshWorkWallTextures(viewerWork.id); }
+    return;
+  }
   try {
     if (st.mine) {
       await api(`comment_likes?kind=eq.${encodeURIComponent(kind)}&comment_id=eq.${commentId}&user_id=eq.${encodeURIComponent(USER.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
@@ -2009,7 +2093,7 @@ function renderWorkReactions(work) {
   v.like.textContent = `${liked ? '♥' : '♡'} ${workLikeCount(work, state.data)}`;
   v.like.classList.toggle('on', liked);
   v.like.setAttribute('aria-pressed', liked ? 'true' : 'false');
-  v.likeNote.textContent = liked ? '已喜欢，记录在网站里' : '点一下点赞（记录在网站里）';
+  v.likeNote.textContent = OFFLINE ? (liked ? '已喜欢（只保存在这台电脑）' : '离线版：点赞只保存在这台电脑') : (liked ? '已喜欢，记录在网站里' : '点一下点赞（记录在网站里）');
 }
 function renderWorkComments(work) {
   const v = viewerEls();
@@ -3161,7 +3245,7 @@ async function start() {
     return;
   }
   requestAnimationFrame(animateWalk);
-  setInterval(async () => {
+  if (!OFFLINE) setInterval(async () => {
     try {
       if (document.hidden) return;
       const d = await fetchData();
