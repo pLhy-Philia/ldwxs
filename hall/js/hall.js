@@ -1649,9 +1649,9 @@ function buildInspector() {
     add(head(`作品单元 · 《${rec.work.title || '无题'}》`, focusBtn));
     add(h('p', { class: 'cu-hint' }, '拖动画面里的作品可以整体移动这个单元。轻点任意一张图，可以单独调整它的位置、大小和角度。'));
     add(h('div', { class: 'cu-fields' },
-      numField('位置 X', u.x, -ed.layout.lx / 2, ed.layout.lx / 2, 0.1, 'm', (v) => { const p = clampUnitCenter(u, v, u.z); u.x = p.x; u.hostId = null; syncUnitGroup(rec); }),
-      numField('位置 Z', u.z, -ed.layout.lz / 2, ed.layout.lz / 2, 0.1, 'm', (v) => { const p = clampUnitCenter(u, u.x, v); u.z = p.z; u.hostId = null; syncUnitGroup(rec); }),
-      rangeField('整体旋转', u.rot, -Math.PI, Math.PI, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { u.rot = v; const p = clampUnitCenter(u, u.x, u.z); u.x = p.x; u.z = p.z; syncUnitGroup(rec); }),
+      numField('位置 X', u.x, -ed.layout.lx / 2, ed.layout.lx / 2, 0.1, 'm', (v) => { const p = clampUnitCenter(u, v, u.z); u.x = p.x; u.hostId = null; syncUnitGroup(rec); markDirty(); }),
+      numField('位置 Z', u.z, -ed.layout.lz / 2, ed.layout.lz / 2, 0.1, 'm', (v) => { const p = clampUnitCenter(u, u.x, v); u.z = p.z; u.hostId = null; syncUnitGroup(rec); markDirty(); }),
+      rangeField('整体旋转', u.rot, -Math.PI, Math.PI, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { u.rot = v; const p = clampUnitCenter(u, u.x, u.z); u.x = p.x; u.z = p.z; syncUnitGroup(rec); markDirty(); }),
     ));
     add(h('p', { class: 'cu-hint' }, `单元范围：宽 ${fmtNum(lim.w, 1)}m × 高 ${lim.h}m × 深 ${lim.d}m（随作品内容多少而定）`));
     const btns = h('div', { class: 'cu-row' },
@@ -1679,17 +1679,18 @@ function buildInspector() {
       item.lx = clamp(item.lx, -(lim.w / 2 - nw / 2), lim.w / 2 - nw / 2);
       item.ly = clamp(item.ly, nh / 2 + 0.1, lim.h - nh / 2 - 0.05);
       syncUnitGroup(rec);
+      markDirty();
     };
     add(h('div', { class: 'cu-fields' },
-      rangeField('水平位置', item.lx, -(lim.w / 2), lim.w / 2, 0.01, (v) => fmtNum(v, 2) + 'm', (v) => { item.lx = clamp(v, -(lim.w / 2 - item.w / 2), lim.w / 2 - item.w / 2); syncUnitGroup(rec); }),
-      rangeField('中心高度', item.ly, 0.2, lim.h - 0.1, 0.01, (v) => fmtNum(v, 2) + 'm', (v) => { item.ly = clamp(v, item.h / 2 + 0.08, lim.h - item.h / 2 - 0.03); syncUnitGroup(rec); }),
-      rangeField('前后位置', item.lz, -1.1, 1.1, 0.01, (v) => fmtNum(v, 2) + 'm', (v) => { item.lz = v; syncUnitGroup(rec); }),
+      rangeField('水平位置', item.lx, -(lim.w / 2), lim.w / 2, 0.01, (v) => fmtNum(v, 2) + 'm', (v) => { item.lx = clamp(v, -(lim.w / 2 - item.w / 2), lim.w / 2 - item.w / 2); syncUnitGroup(rec); markDirty(); }),
+      rangeField('中心高度', item.ly, 0.2, lim.h - 0.1, 0.01, (v) => fmtNum(v, 2) + 'm', (v) => { item.ly = clamp(v, item.h / 2 + 0.08, lim.h - item.h / 2 - 0.03); syncUnitGroup(rec); markDirty(); }),
+      rangeField('前后位置', item.lz, -1.1, 1.1, 0.01, (v) => fmtNum(v, 2) + 'm', (v) => { item.lz = v; syncUnitGroup(rec); markDirty(); }),
       rangeField('大小', item.w, 0.35, Math.min(6.5, lim.w), 0.01, (v) => fmtNum(v, 2) + 'm', (v) => setW(v), () => buildInspector()),
-      rangeField('平面旋转', item.rz, -Math.PI, Math.PI, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { item.rz = v; syncUnitGroup(rec); }),
-      rangeField('朝向旋转', item.ry, -Math.PI / 2, Math.PI / 2, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { item.ry = v; syncUnitGroup(rec); }),
+      rangeField('平面旋转', item.rz, -Math.PI, Math.PI, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { item.rz = v; syncUnitGroup(rec); markDirty(); }),
+      rangeField('朝向旋转', item.ry, -Math.PI / 2, Math.PI / 2, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { item.ry = v; syncUnitGroup(rec); markDirty(); }),
     ));
     add(h('div', { class: 'cu-row' },
-      h('button', { class: 'cu-btn', type: 'button', onclick: () => { item.rz = 0; item.ry = 0; syncUnitGroup(rec); buildInspector(); } }, '摆正'),
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => { item.rz = 0; item.ry = 0; syncUnitGroup(rec); markDirty(); buildInspector(); } }, '摆正'),
     ));
     return;
   }
@@ -1703,8 +1704,8 @@ function buildInspector() {
       numField('位置 X', b.x, -ed.layout.lx / 2, ed.layout.lx / 2, 0.1, 'm', (v) => { applyBoardDelta(rec, v - b.x, 0); }),
       numField('位置 Z', b.z, -ed.layout.lz / 2, ed.layout.lz / 2, 0.1, 'm', (v) => { applyBoardDelta(rec, 0, v - b.z); }),
       rangeField('旋转', b.rot, -Math.PI, Math.PI, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { rotateBoard(rec, v); }),
-      rangeField('宽度', b.w, 1.5, Math.max(2, ed.layout.lx - 1), 0.05, (v) => fmtNum(v, 1) + 'm', (v) => { b.w = v; syncBoardRec(rec); }),
-      rangeField('高度', b.h, 2, WALL_H, 0.05, (v) => fmtNum(v, 1) + 'm', (v) => { b.h = v; syncBoardRec(rec); }),
+      rangeField('宽度', b.w, 1.5, Math.max(2, ed.layout.lx - 1), 0.05, (v) => fmtNum(v, 1) + 'm', (v) => { b.w = v; syncBoardRec(rec); markDirty(); }),
+      rangeField('高度', b.h, 2, WALL_H, 0.05, (v) => fmtNum(v, 1) + 'm', (v) => { b.h = v; syncBoardRec(rec); markDirty(); }),
     ));
     add(h('div', { class: 'cu-row' },
       h('button', { class: 'cu-btn danger', type: 'button', onclick: () => deleteObject(b.id) }, '删除展板'),
@@ -1718,14 +1719,14 @@ function buildInspector() {
     add(head(`红线 ${[...ed.lineRecs.keys()].indexOf(o.id) + 1}`, focusBtn));
     add(h('p', { class: 'cu-hint' }, '红线像原版摄影展厅那样贴在地面上，可以拖动、转向、拉长和改变起伏。'));
     add(h('div', { class: 'cu-fields' },
-      numField('位置 X', o.x, -ed.layout.lx / 2, ed.layout.lx / 2, 0.1, 'm', (v) => { o.x = v; syncLineRec(rec); }),
-      numField('位置 Z', o.z, -ed.layout.lz / 2, ed.layout.lz / 2, 0.1, 'm', (v) => { o.z = v; syncLineRec(rec); }),
-      rangeField('角度', o.rot, -Math.PI, Math.PI, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { o.rot = v; syncLineRec(rec); }),
-      rangeField('长度', o.len, 2, Math.max(4, ed.layout.lx - 1), 0.05, (v) => fmtNum(v, 1) + 'm', (v) => { o.len = v; rebuildLineGeometry(rec); }),
-      rangeField('起伏', o.wave, 0, 1.6, 0.01, (v) => fmtNum(v, 2), (v) => { o.wave = v; rebuildLineGeometry(rec); }),
+      numField('位置 X', o.x, -ed.layout.lx / 2, ed.layout.lx / 2, 0.1, 'm', (v) => { o.x = v; syncLineRec(rec); markDirty(); }),
+      numField('位置 Z', o.z, -ed.layout.lz / 2, ed.layout.lz / 2, 0.1, 'm', (v) => { o.z = v; syncLineRec(rec); markDirty(); }),
+      rangeField('角度', o.rot, -Math.PI, Math.PI, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { o.rot = v; syncLineRec(rec); markDirty(); }),
+      rangeField('长度', o.len, 2, Math.max(4, ed.layout.lx - 1), 0.05, (v) => fmtNum(v, 1) + 'm', (v) => { o.len = v; rebuildLineGeometry(rec); markDirty(); }),
+      rangeField('起伏', o.wave, 0, 1.6, 0.01, (v) => fmtNum(v, 2), (v) => { o.wave = v; rebuildLineGeometry(rec); markDirty(); }),
     ));
     add(h('div', { class: 'cu-row' },
-      h('button', { class: 'cu-btn', type: 'button', onclick: () => { o.seed = Math.random() * 6; rebuildLineGeometry(rec); } }, '换一种走势'),
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => { o.seed = Math.random() * 6; rebuildLineGeometry(rec); markDirty(); } }, '换一种走势'),
       h('button', { class: 'cu-btn danger', type: 'button', onclick: () => deleteObject(o.id) }, '删除红线'),
     ));
     return;
@@ -1779,6 +1780,7 @@ function applyBoardDelta(rec, dx, dz) {
   for (const uRec of ed.unitRecs.values()) {
     if (uRec.unit.hostId === b.id) { uRec.unit.x += adx; uRec.unit.z += adz; syncUnitGroup(uRec); }
   }
+  markDirty();
   return { dx: adx, dz: adz };
 }
 function rotateBoard(rec, rot) {
@@ -1794,6 +1796,7 @@ function rotateBoard(rec, rot) {
   }
   b.rot = rot;
   syncBoardRec(rec);
+  markDirty();
 }
 function deleteObject(id) {
   const bRec = ed.boardRecs.get(id);
