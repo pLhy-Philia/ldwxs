@@ -87,6 +87,7 @@ function makeLabelTexture(title, sub) {
   wrap(sub || '', 46, Math.min(y, 400), 420, 40, '28px "Noto Sans SC", sans-serif');
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   return t;
 }
 
@@ -149,9 +150,9 @@ function addFloorCeil(x0, x1, z0, z1, h = WALL_H) {
 /** 四面墙，doors: [{side:'w'|'e'|'n'|'s', a, b}] 为门洞区间 */
 function addWalls(x0, x1, z0, z1, doors = []) {
   const seg = (side) => doors.filter((d) => d.side === side).sort((a, b) => a.a - b.a);
-  // 西墙 / 东墙 沿 z
+  // 西墙 / 东墙 沿 z（向外偏 1.2cm，避免相邻房间的墙共面闪烁）
   for (const side of ['w', 'e']) {
-    const x = side === 'w' ? x0 : x1;
+    const x = side === 'w' ? x0 - 0.012 : x1 + 0.012;
     let segs = [[z0, z1]];
     seg(side).forEach((d) => {
       const out = [];
@@ -164,9 +165,9 @@ function addWalls(x0, x1, z0, z1, doors = []) {
     });
     segs.forEach(([a, b]) => addWallSegment(x, a, x, b));
   }
-  // 北墙 / 南墙 沿 x
+  // 北墙 / 南墙 沿 x（同样向外偏）
   for (const side of ['n', 's']) {
-    const z = side === 'n' ? z0 : z1;
+    const z = side === 'n' ? z0 - 0.012 : z1 + 0.012;
     let segs = [[x0, x1]];
     seg(side).forEach((d) => {
       const out = [];
@@ -186,9 +187,11 @@ function placePanel({ work, file, url, wall, t, w, h, y, kind }) {
   const geo = kind === 'title' ? new THREE.PlaneGeometry(w, h) : new THREE.PlaneGeometry(1, 1);
   const mat = new THREE.MeshBasicMaterial({ color: kind === 'title' ? 0xffffff : 0x1a1612 });
   const mesh = new THREE.Mesh(geo, mat);
-  // wall: {x,z,rotY}
-  const wx = wall.ox + wall.dx * t;
-  const wz = wall.oz + wall.dz * t;
+  // wall: {x,z,rotY,dx,dz}
+  const nx = Math.sin(wall.rotY), nz = Math.cos(wall.rotY); // 墙面法线（指向房间内）
+  const OFF = 0.05;
+  const wx = wall.ox + wall.dx * t + nx * OFF;
+  const wz = wall.oz + wall.dz * t + nz * OFF;
   mesh.position.set(wx, y, wz);
   mesh.rotation.y = wall.rotY;
   sceneRoot.add(mesh);
@@ -388,7 +391,8 @@ function buildForum(forum, data) {
     const holdText = [p.title || '（无题）', p.nickname || '', (p.body || '').slice(0, 160)].filter(Boolean).join('\n');
     const tex = makeTextPanel(p);
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 2.4), new THREE.MeshBasicMaterial({ map: tex }));
-    const wx = wall.ox + wall.dx * (t + 1.0), wz = wall.oz + wall.dz * (t + 1.0);
+    const FNX = Math.sin(wall.rotY), FNZ = Math.cos(wall.rotY);
+    const wx = wall.ox + wall.dx * (t + 1.0) + FNX * 0.05, wz = wall.oz + wall.dz * (t + 1.0) + FNZ * 0.05;
     mesh.position.set(wx, 2.2, wz);
     mesh.rotation.y = wall.rotY;
     mesh.userData = { kind: 'post', postId: p.id };
@@ -425,6 +429,7 @@ function makeTextPanel(p) {
   if (y <= 590) ctx.fillText(textLine, 44, y);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   return tex;
 }
 
