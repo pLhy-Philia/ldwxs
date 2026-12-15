@@ -355,9 +355,18 @@ function buildScene(data) {
   // 论坛：帖子作为文字面板
   buildForum(forum, data);
 
-  // 可走区域
-  state.walk = rooms.rooms.filter((r) => !r.corridor).map((r) => ({ x0: r.x0 + 0.4, x1: r.x1 - 0.4, z0: r.z0 + 0.4, z1: r.z1 - 0.4 }));
-  state.walk.push({ x0: corridor.x0 + 0.4, x1: corridor.x1 - 0.4, z0: corridor.z0 + 0.4, z1: corridor.z1 - 0.4 });
+  // 可走区域（房间 + 走廊 + 门洞）
+  state.walk = rooms.rooms.map((r) => ({ x0: r.x0 + 0.4, x1: r.x1 - 0.4, z0: r.z0 + 0.4, z1: r.z1 - 0.4, r: 0.1 }));
+  // 门洞连接件：把相邻空间连通
+  rooms.rooms.forEach((r) => {
+    (r.doors || []).forEach((d) => {
+      const c = 0.8;
+      if (d.side === 'w') state.walk.push({ x0: r.x0 - c, x1: r.x0 + c, z0: d.a + 0.3, z1: d.b - 0.3, r: 0 });
+      else if (d.side === 'e') state.walk.push({ x0: r.x1 - c, x1: r.x1 + c, z0: d.a + 0.3, z1: d.b - 0.3, r: 0 });
+      else if (d.side === 'n') state.walk.push({ x0: d.a + 0.3, x1: d.b - 0.3, z0: r.z0 - c, z1: r.z0 + c, r: 0 });
+      else state.walk.push({ x0: d.a + 0.3, x1: d.b - 0.3, z0: r.z1 - c, z1: r.z1 + c, r: 0 });
+    });
+  });
 
   state.rooms = rooms.rooms;
   buildIndex(data);
@@ -428,8 +437,10 @@ window.addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'Es
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 
 function isWalkable(x, z) {
-  const r = 0.34;
-  return state.walk.some((w) => x > w.x0 + r && x < w.x1 - r && z > w.z0 + r && z < w.z1 - r);
+  return state.walk.some((w) => {
+    const r = w.r = (w.r === undefined ? 0.1 : w.r);
+    return x > w.x0 + r && x < w.x1 - r && z > w.z0 + r && z < w.z1 - r;
+  });
 }
 
 let dragging = false, lastX = 0, lastY = 0, moved = 0, lastPointerId = null;
