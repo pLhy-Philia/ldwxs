@@ -30,7 +30,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0d0b09);
 scene.fog = new THREE.FogExp2(0x0d0b09, 0.008);
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 260);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 220);
 camera.rotation.order = 'YXZ';
 
 function resize() {
