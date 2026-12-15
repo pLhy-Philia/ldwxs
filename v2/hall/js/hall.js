@@ -55,17 +55,26 @@ async function api(q, opts = {}) {
 
 const fileUrl = (p) => `${SB}/storage/v1/object/public/uploads/` + String(p || '').split('/').map(encodeURIComponent).join('/');
 
+function naturalName(a, b) {
+  return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN', { numeric: true, sensitivity: 'base' });
+}
+
 async function fetchData() {
-  const [works, files, profiles, posts] = await Promise.all([
+  const [works, files, profiles, posts, replies] = await Promise.all([
     api('works?select=id,title,body,tags,shot_at,created_at,owner,batch_id,view_count&is_hidden=eq.false&order=sort_at.desc&limit=300'),
     api('files?select=id,name,path,thumb_path,mime,size,batch_id,created_at&is_hidden=eq.false&order=created_at.asc&limit=1500'),
     api('profiles?select=id,nickname,bio,avatar_url&limit=300'),
-    api('posts?select=id,title,body,nickname,owner,created_at&is_hidden=eq.false&order=created_at.desc&limit=80'),
+    api('posts?select=id,title,body,nickname,owner,created_at&is_hidden=eq.false&order=created_at.desc&limit=60'),
+    api('replies?select=id,post_id,nickname,body,created_at&is_hidden=eq.false&order=created_at.asc&limit=2000').catch(() => []),
   ]);
   const filesByBatch = {};
   files.forEach((f) => { (filesByBatch[f.batch_id] = filesByBatch[f.batch_id] || []).push(f); });
+  // 同一作品里的文件名通常带 01/02/03 这样的编号，按文件名自然排序，别按上传时间打乱
+  Object.values(filesByBatch).forEach((arr) => arr.sort(naturalName));
   const fileById = new Map(files.map((f) => [f.id, f]));
   const profById = {}; profiles.forEach((p) => { profById[p.id] = p; });
+  const repliesByPost = {};
+  (replies || []).forEach((r) => { (repliesByPost[r.post_id] = repliesByPost[r.post_id] || []).push(r); });
   const isImg = (f) => /^image\//.test(f.mime || '') || /\.(jpe?g|png|webp|a?gif|avif)$/i.test(f.name || '');
   const exhibition = works.find((w) => /我们的摄影展/.test(w.title || ''));
   const philia = profiles.find((p) => p.nickname === 'Philia');
@@ -77,9 +86,50 @@ async function fetchData() {
     (authorWorks[key] = authorWorks[key] || []).push(w);
   });
   const fileByIdFor = (w) => (filesByBatch[w && w.batch_id] || []).filter(isImg);
-  return { works, files, profiles, posts, filesByBatch, fileById, profById, isImg, exhibition, philiaId, authorWorks, fileByIdFor };
+  return { works, files, profiles, posts, replies: replies || [], repliesByPost, filesByBatch, fileById, profById, isImg, exhibition, philiaId, authorWorks, fileByIdFor };
 }
-const imagesForWork = (work, data) => (work ? (data.filesByBatch[work.batch_id] || []).filter(data.isImg) : []);
+
+/* 一个作品里的图片：按文件名自然顺序（把 01、02、03 排对） */
+function imagesForWork(work, data) {
+  if (!work) return [];
+  return (data.filesByBatch[work.batch_id] || []).filter(data.isImg).slice().sort(naturalName);
+}
+
+/* 《我们的摄影展》特有的顺序：版面 01→58，现场照放最后 */
+function exhibitionImages(work, data) {
+  const imgs = imagesForWork(work, data).slice();
+  const numOf = (name) => {
+    const m = String(name || '').match(/(\d+)(?!.*\d)/);
+    return m ? Number(m[1]) : null;
+  };
+  return imgs.sort((a, b) => {
+    const oa = /现场/.test(a.name || ''), ob = /现场/.test(b.name || '');
+    if (oa !== ob) return oa ? 1 : -1;
+    const na = numOf(a.name), nb = numOf(b.name);
+    if (na != null && nb != null && na !== nb) return na - nb;
+    if (na != null && nb == null) return -1;
+    if (na == null && nb != null) return 1;
+    return naturalName(a, b) || (a.id - b.id);
+  });
+}
+
+/* 原版 Philia 展厅按四个主题分区；这里沿用它的顺序，让成组的作品挨在一起 */
+const PHILIA_ZONE_ORDER = [16, 17, 44, 18, 19, 28, 26, 29, 30, 27, 21, 22, 23, 33, 20, 24, 25, 31, 32, 36, 37];
+function orderedAuthorWorks(ownerId, works, data) {
+  if (!ownerId || ownerId !== data.philiaId) return works;
+  const idx = new Map(PHILIA_ZONE_ORDER.map((id, i) => [id, i]));
+  return works.slice().sort((a, b) => {
+    const ia = idx.has(a.id) ? idx.get(a.id) : 9999;
+    const ib = idx.has(b.id) ? idx.get(b.id) : 9999;
+    return ia - ib;
+  });
+}
+
+function authorNameOf(work, data) {
+  if (!work) return '';
+  if (work.owner && data.profById && data.profById[work.owner]) return data.profById[work.owner].nickname || '成员';
+  return work.owner ? '成员' : 'LuDao文学社';
+}
 
 async function fetchPublicLayouts() {
   try {
@@ -167,7 +217,7 @@ function tuneTexture(t, aniso = ANISO) {
 }
 
 /* 作品标题牌：640×640，红条 + 衬线标题 + 日期/标签 */
-function makeLabelTexture(title, sub) {
+function makeLabelTexture(title, sub, caption) {
   const S = 640;
   const c = document.createElement('canvas'); c.width = c.height = S;
   const ctx = c.getContext('2d');
@@ -189,47 +239,117 @@ function makeLabelTexture(title, sub) {
   }
   if (line && lines < 5) put(line);
   y += 8;
-  ctx.fillStyle = '#c8102e'; ctx.fillRect(pad, y, 48, 3); y += 20;
-  ctx.fillStyle = '#7b7268'; ctx.font = '26px "Noto Sans SC", sans-serif';
+  ctx.fillStyle = '#c8102e'; ctx.fillRect(pad, y, 48, 3); y += 18;
+  ctx.fillStyle = '#7b7268'; ctx.font = '24px "Noto Sans SC", sans-serif';
   for (const sl of String(sub || '').split('\n')) {
     let l = '', n = 0;
     for (const ch of sl) {
-      if (ctx.measureText(l + ch).width > maxW) { ctx.fillText(l, pad, y); y += 34; l = ch; if (++n >= 4) break; }
+      if (ctx.measureText(l + ch).width > maxW) { ctx.fillText(l, pad, y); y += 31; l = ch; if (++n >= 3) break; }
       else l += ch;
       if (y > S - 46) break;
     }
-    if (l && y <= S - 46) { ctx.fillText(l, pad, y); y += 34; }
+    if (l && y <= S - 46) { ctx.fillText(l, pad, y); y += 31; }
     if (y > S - 46) break;
+  }
+  if (caption && y < S - 70) {
+    y += 6;
+    ctx.fillStyle = '#3f372e'; ctx.font = '24px "Songti SC", "Gallery Serif", serif';
+    const maxLines = Math.max(1, Math.floor((S - 44 - y) / 33));
+    let lines = 0, line = '';
+    outer2: for (const para of String(caption).split(/\n+/)) {
+      for (const ch of para) {
+        if (ctx.measureText(line + ch).width > maxW) {
+          ctx.fillText(line, pad, y); y += 33; line = ch;
+          if (++lines >= maxLines) break outer2;
+        } else line += ch;
+      }
+      if (line) { ctx.fillText(line, pad, y); y += 33; line = ''; lines += 1; }
+      if (lines >= maxLines) break;
+    }
+  }
+  return tuneTexture(new THREE.CanvasTexture(c));
+}
+
+/* 作品正文文字牌：让发布时写下的文字也挂到墙上 */
+function makeBodyTexture(work, author) {
+  const S = 640;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f7f1e5'; ctx.fillRect(0, 0, S, S);
+  ctx.fillStyle = '#c8102e'; ctx.fillRect(0, 0, S, 9);
+  ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  const pad = 44, maxW = S - pad * 2;
+  ctx.fillStyle = '#8a7f72'; ctx.font = '22px "Noto Sans SC", sans-serif';
+  ctx.fillText((author ? author + ' · ' : '') + '文字', pad, 38);
+  ctx.fillStyle = '#2b251e'; ctx.font = '25px "Songti SC", "Gallery Serif", serif';
+  let y = 86, cut = false;
+  const body = String(work.body || '').trim();
+  const paras = body.split(/\n+/);
+  outer: for (const para of paras) {
+    let line = '';
+    for (const ch of para) {
+      if (ctx.measureText(line + ch).width > maxW) {
+        ctx.fillText(line, pad, y); y += 36; line = ch;
+        if (y > S - 66) { cut = true; break outer; }
+      } else line += ch;
+    }
+    if (line) { ctx.fillText(line, pad, y); y += 36; }
+    y += 10;
+    if (y > S - 80) { cut = true; break; }
+  }
+  if (cut) {
+    ctx.fillStyle = '#8a7f72'; ctx.font = '22px "Noto Sans SC", sans-serif';
+    ctx.fillText('…… 全文请点开作品查看', pad, S - 44);
   }
   return tuneTexture(new THREE.CanvasTexture(c));
 }
 
 /* 论坛文字牌 */
-function makePostTexture(p) {
-  const S = 640;
-  const c = document.createElement('canvas'); c.width = c.height = S;
+function makePostTexture(p, replies = []) {
+  const W = 544, H = 640;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f6f0e3'; ctx.fillRect(0, 0, S, S);
-  ctx.fillStyle = '#c8102e'; ctx.fillRect(0, 0, S, 9);
+  ctx.fillStyle = '#f6f0e3'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#c8102e'; ctx.fillRect(0, 0, W, 8);
   ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-  const pad = 44, maxW = S - pad * 2;
-  let y = 66;
-  ctx.fillStyle = '#221d18'; ctx.font = '600 46px "Gallery Serif", "Songti SC", serif';
-  let line = '', lines = 0;
-  outer: for (const ch of String(p.title || '（无题）')) {
-    if (ctx.measureText(line + ch).width > maxW) { ctx.fillText(line, pad, y); y += 60; line = ch; if (++lines >= 3) break outer; }
-    else line += ch;
+  const pad = 36, maxW = W - pad * 2;
+  const drawWrapped = (text, y, lineH, maxLines, font, color) => {
+    ctx.font = font; ctx.fillStyle = color;
+    let line = '', lines = 0;
+    for (const ch of String(text || '').replace(/\n/g, ' ')) {
+      if (ctx.measureText(line + ch).width > maxW) {
+        ctx.fillText(line, pad, y); y += lineH; line = ch;
+        if (++lines >= maxLines) return y;
+      } else line += ch;
+    }
+    if (line && lines < maxLines) { ctx.fillText(line, pad, y); y += lineH; }
+    return y;
+  };
+  let y = 44;
+  y = drawWrapped(p.title || '（无题）', y, 46, 3, '600 36px "Gallery Serif", "Songti SC", serif', '#221d18');
+  ctx.fillStyle = '#7b7268'; ctx.font = '21px "Noto Sans SC", sans-serif';
+  ctx.fillText(p.nickname || '', pad, y); y += 34;
+  const hasReplies = replies && replies.length;
+  const bodyLimit = hasReplies ? H - 222 : H - 80;
+  const bodyLines = Math.max(2, Math.floor((bodyLimit - y) / 30));
+  y = drawWrapped(p.body || '', y, 30, bodyLines, '21px "Noto Sans SC", sans-serif', '#3c352c');
+  if (hasReplies) {
+    y = Math.max(y + 6, H - 214);
+    if (y < H - 30) {
+      ctx.fillStyle = '#c8102e'; ctx.fillRect(pad, y, 36, 2); y += 14;
+      ctx.fillStyle = '#7b7268'; ctx.font = '20px "Noto Sans SC", sans-serif';
+      ctx.fillText(`评论（${replies.length}）`, pad, y); y += 30;
+      let shown = 0;
+      for (const r of replies) {
+        if (shown >= 2 || y > H - 60) break;
+        ctx.fillStyle = '#8a7f72'; ctx.font = '17px "Noto Sans SC", sans-serif';
+        ctx.fillText(`${r.nickname || '匿名'} · ${fmtDate(r.created_at)}`, pad, y); y += 24;
+        y = drawWrapped(r.body || '', y, 25, 2, '19px "Noto Sans SC", sans-serif', '#4a4137');
+        y += 8; shown += 1;
+      }
+      if (!shown) { ctx.fillStyle = '#8a7f72'; ctx.font = '19px "Noto Sans SC", sans-serif'; ctx.fillText('还没有评论', pad, y); }
+    }
   }
-  if (line && lines < 3) { ctx.fillText(line, pad, y); y += 60; }
-  ctx.fillStyle = '#7b7268'; ctx.font = '26px "Noto Sans SC", sans-serif';
-  ctx.fillText(p.nickname || '', pad, y); y += 42;
-  ctx.fillStyle = '#3c352c'; ctx.font = '26px "Noto Sans SC", sans-serif';
-  line = '';
-  for (const ch of String(p.body || '').replace(/\n/g, ' ')) {
-    if (ctx.measureText(line + ch).width > maxW) { ctx.fillText(line, pad, y); y += 38; line = ch; if (y > S - 54) break; }
-    else line += ch;
-  }
-  if (line && y <= S - 40) ctx.fillText(line, pad, y);
   return tuneTexture(new THREE.CanvasTexture(c));
 }
 
@@ -253,31 +373,42 @@ function makeBannerTexture(title, sub, w = 1024, h = 256) {
 /* ================= 布局：数据模型 ================= */
 /*
  * 布局 layout = { v:1, lx, lz, units:[], objects:[] }，坐标相对房间中心；约定门在 +x 方向。
- * unit = { id, workId, x, z, rot, hostId?, items:[ {kind:'title'|'image', workId, fileId?, lx, ly, lz, w, h, rz, ry} ] }
+ * unit = { id, workId, x, z, rot, hostId?, width, items:[ {kind:'title'|'text'|'image', workId, fileId?, lx, ly, lz, w, h, rz, ry} ] }
  * object = board { id, type:'board', x, z, rot, w, h } 或 redline { id, type:'redline', x, z, rot, len, wave, seed }
  */
-const WALL_H = 5.6;
-const DOOR_H = 3.2;
+const WALL_H = 5.0;
+const DOOR_H = 3.0;
 const DOOR_W = 3;
-const ROOM_LZ = 18;         // 所有作者厅 / 摄影展厅的宽度（z 方向）
+const ROOM_LZ = 24;          // 每个作者厅 / 摄影展厅的宽度（z 方向），展板间隔更宽
 const CORRIDOR_W = 6;
-const BOARD_LEN = 12;
 const BOARD_THICK = 0.12;
-const UNIT_ROWS = [{ h: 2.2, y: 1.5 }, { h: 1.7, y: 3.6 }, { h: 1.3, y: 4.9 }];
-const ITEM_GAP = 0.25;
+const UNIT_ROWS = [{ h: 2.4, y: 1.45 }, { h: 1.6, y: 3.55 }];
+const ITEM_GAP = 0.3;
 const IMG_BOX_ASPECT = 1.5;
-const UNIT_LIMIT_H = 5.5;
+const TEXT_BOX_ASPECT = 1.0;
+const POST_ASPECT = 0.85;
+const UNIT_LIMIT_H = 4.7;
 const UNIT_LIMIT_D = 2.4;
+const SOLO_MIN = 3;          // 作品少于这个数的作者，作品并入群展，不单开一个厅
+const BODY_INLINE_MAX = 72;  // 短正文印在标题牌上；超过这个长度才单独挂一块文字牌
 
-function rowItemWidth(ri, kind) { const h = UNIT_ROWS[ri].h; return kind === 'title' ? h : h * IMG_BOX_ASPECT; }
+const workBody = (w) => String((w && w.body) || '').trim();
+const bodyIsLong = (w) => workBody(w).length > BODY_INLINE_MAX;
 
-/* 把一个作品的所有画面（标题 + 图片）排进单元：最多三排，宽度尽量小 */
+function rowItemWidth(ri, kind) {
+  const h = UNIT_ROWS[ri].h;
+  if (kind === 'title') return h;
+  if (kind === 'text') return h * TEXT_BOX_ASPECT;
+  return h * IMG_BOX_ASPECT;
+}
+
+/* 把同一个作品里的标题、正文、照片排进一个单元：最多两排，整体宽度尽量小 */
 function packUnitItems(items) {
   if (!items.length) return { width: 0, items: [] };
   const fits = (T) => {
     let ri = 0, cur = 0;
     for (const it of items) {
-      let w = rowItemWidth(ri, it.kind);
+      const w = rowItemWidth(ri, it.kind);
       if (w > T + 1e-6) return false;
       if (cur > 1e-6 && cur + ITEM_GAP + w > T + 1e-6) {
         ri += 1; if (ri >= UNIT_ROWS.length) return false; cur = 0;
@@ -286,8 +417,9 @@ function packUnitItems(items) {
     }
     return true;
   };
-  let lo = 0.3, hi = 140;
-  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+  let lo = 0.3, hi = 600;
+  if (!fits(hi)) return { width: 0, items: [] };
+  for (let i = 0; i < 44; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
   const T = Math.ceil(hi * 100) / 100 + 0.02;
   const placed = items.map((it) => ({ ...it }));
   let ri = 0, cur = 0, row = [];
@@ -317,9 +449,9 @@ function packUnitItems(items) {
 }
 
 function unitLimitWidth(unit) {
-  const n = (unit.items || []).filter((it) => it.kind === 'image').length;
   const cap = (typeof ed !== 'undefined' && ed && ed.layout) ? Math.max(8, ed.layout.lx, ed.layout.lz) : 60;
-  return Math.max(4, Math.min(60, cap, 2.8 + 1.15 * (n + 1)));
+  const base = Number(unit.width) || 4;
+  return clamp(base * 1.3 + 1.2, 4, Math.min(60, cap));
 }
 function unitLimit(unit) { return { w: unitLimitWidth(unit), h: UNIT_LIMIT_H, d: UNIT_LIMIT_D }; }
 
@@ -346,64 +478,90 @@ function clampUnitCenter(unit, x, z) {
 
 function defaultUnitForWork(work, data) {
   const imgs = imagesForWork(work, data);
-  const items = [{ kind: 'title', workId: work.id }].concat(imgs.map((f) => ({ kind: 'image', workId: work.id, fileId: f.id })));
+  // 单张照片的作品给一张更大的主图，和其他成组作品形成大小错落
+  if (imgs.length === 1) {
+    const imgW = 6.0, imgH = 4.0, side = 1.8;
+    const hasText = bodyIsLong(work);
+    const left = -(imgW / 2 + 0.35 + side / 2);
+    const items = [{
+      kind: 'image', workId: work.id, fileId: imgs[0].id,
+      lx: 0, ly: 2.2, lz: 0.03, w: imgW, h: imgH, rz: 0, ry: 0,
+    }];
+    if (hasText) {
+      items.push({ kind: 'title', workId: work.id, lx: left, ly: 3.15, lz: 0.03, w: side, h: side, rz: 0, ry: 0 });
+      items.push({ kind: 'text', workId: work.id, lx: left, ly: 1.25, lz: 0.03, w: side, h: side, rz: 0, ry: 0 });
+    } else {
+      items.push({ kind: 'title', workId: work.id, lx: left, ly: 2.2, lz: 0.03, w: side, h: side, rz: 0, ry: 0 });
+    }
+    const half = Math.max(imgW / 2, Math.abs(left) + side / 2);
+    return { id: 'u' + work.id, workId: work.id, x: 0, z: 0, rot: 0, hostId: null, width: r3(half * 2), items };
+  }
+  const items = [{ kind: 'title', workId: work.id }];
+  if (bodyIsLong(work)) items.push({ kind: 'text', workId: work.id });
+  imgs.forEach((f) => items.push({ kind: 'image', workId: work.id, fileId: f.id }));
   const packed = packUnitItems(items);
-  return { id: 'u' + work.id, workId: work.id, x: 0, z: 0, rot: 0, hostId: null, width: packed.width, items: packed.items };
+  return {
+    id: 'u' + work.id, workId: work.id, x: 0, z: 0, rot: 0, hostId: null,
+    width: packed.width || 2.4, items: packed.items,
+  };
 }
 
 function boardPositions(nb) {
-  if (nb === 1) return [0];
-  if (nb === 2) return [-3, 3];
-  if (nb === 3) return [-4.5, 0, 4.5];
-  if (nb >= 4) return [-6, -2, 2, 6];
+  // 只用两块展板，放在中央通道两侧：入口正对中间通道，不挡视线
+  if (nb >= 2) return [-6, 6];
   return [];
 }
+function boardLengthFor(D) { return Math.max(8, D - 8); }
 
 /* 房间可挂画的“面”：四面墙 + 展板两面 */
 function makeSurfaces(nb, D, objects) {
   const LZ = ROOM_LZ;
   const surfaces = [];
+  // 正对门的远墙最先放作品，进门就有东西看
+  surfaces.push({ kind: 'wall', len: LZ, ox: -D / 2 + 0.06, oz: LZ / 2, dx: 0, dz: -1, nx: 1, nz: 0, rot: Math.PI / 2 });
   surfaces.push({ kind: 'wall', len: D, ox: -D / 2, oz: -LZ / 2 + 0.06, dx: 1, dz: 0, nx: 0, nz: 1, rot: 0 });
   surfaces.push({ kind: 'wall', len: D, ox: D / 2, oz: LZ / 2 - 0.06, dx: -1, dz: 0, nx: 0, nz: -1, rot: Math.PI });
-  surfaces.push({ kind: 'wall', len: LZ, ox: -D / 2 + 0.06, oz: LZ / 2, dx: 0, dz: -1, nx: 1, nz: 0, rot: Math.PI / 2 });
-  const boardLen = Math.min(BOARD_LEN, Math.max(4, D - 4));
-  boardPositions(nb).forEach((bz, i) => {
-    const board = { id: 'b' + i, type: 'board', x: 0, z: bz, rot: 0, w: boardLen, h: WALL_H };
-    objects.push(board);
-    const off = BOARD_THICK / 2 + 0.06;
-    surfaces.push({ kind: 'board', hostId: board.id, len: boardLen, ox: -boardLen / 2, oz: bz + off, dx: 1, dz: 0, nx: 0, nz: 1, rot: 0 });
-    surfaces.push({ kind: 'board', hostId: board.id, len: boardLen, ox: boardLen / 2, oz: bz - off, dx: -1, dz: 0, nx: 0, nz: -1, rot: Math.PI });
-  });
+  if (nb > 0) {
+    const p = boardPositions(nb);
+    const boardLen = boardLengthFor(D);
+    p.forEach((bz, i) => {
+      const board = { id: 'b' + i, type: 'board', x: 0, z: bz, rot: 0, w: boardLen, h: WALL_H };
+      objects.push(board);
+      const off = BOARD_THICK / 2 + 0.06;
+      surfaces.push({ kind: 'board', hostId: board.id, len: boardLen, ox: -boardLen / 2, oz: bz + off, dx: 1, dz: 0, nx: 0, nz: 1, rot: 0 });
+      surfaces.push({ kind: 'board', hostId: board.id, len: boardLen, ox: boardLen / 2, oz: bz - off, dx: -1, dz: 0, nx: 0, nz: -1, rot: Math.PI });
+    });
+  }
   return surfaces;
 }
 
-/* 自动把单元排进房间；房间长度随着作品增多而变长，空间不够就加长或加展板 */
+/* 自动把作品单元排进房间；房间长度随作品增多而变长，展板间距固定留宽 */
 function packIntoRoom(units) {
   const LZ = ROOM_LZ;
-  const gap = 0.4;
-  const need = units.reduce((s, u) => s + u.width + gap, 0.6);
-  const capacity = (nb, D) => 2 * D + LZ + nb * 2 * Math.min(BOARD_LEN, Math.max(4, D - 4));
+  const gap = 0.45;
+  const need = units.reduce((s, u) => s + u.width + gap, 0.9);
+  const capacityFor = (nb, D) => 2 * D + LZ + nb * 2 * (nb > 0 ? boardLengthFor(D) : 0);
   let best = null;
-  for (let nb = 0; nb <= 4; nb++) {
-    for (let D = 16; D <= 320; D += 2) {
-      if (capacity(nb, D) >= need * 1.15) {
+  for (const nb of [0, 2]) {
+    for (let D = 18; D <= 500; D += 2) {
+      if (capacityFor(nb, D) >= need * 1.08) {
         if (!best || D < best.D || (D === best.D && nb < best.nb)) best = { D, nb };
         break;
       }
     }
   }
-  if (!best) best = { D: 320, nb: 4 };
-  for (let attempt = 0; attempt < 20; attempt++) {
+  if (!best) best = { D: 500, nb: 2 };
+  for (let attempt = 0; attempt < 60; attempt++) {
     const objects = [];
     const surfaces = makeSurfaces(best.nb, best.D, objects);
-    const used = surfaces.map(() => 0.35);
+    const used = surfaces.map(() => 0.4);
     const placed = [];
     let ok = true;
     for (const u of units) {
       let done = false;
       for (let i = 0; i < surfaces.length; i++) {
         const s = surfaces[i];
-        if (used[i] + u.width + 0.35 <= s.len) {
+        if (used[i] + u.width + 0.4 <= s.len) {
           const t = used[i] + u.width / 2;
           const x = s.ox + s.dx * t + s.nx * 0.03;
           const z = s.oz + s.dz * t + s.nz * 0.03;
@@ -425,41 +583,85 @@ function buildDefaultAuthorLayout(works, data) {
   return packIntoRoom(works.map((w) => defaultUnitForWork(w, data)));
 }
 
-/* 把「我们的摄影展」做成和原版一样有红线的展厅：图片分组成单元，尽量铺开 */
+/* 《我们的摄影展》：版面按 01→58 顺序单个上墙，不再切成 6 张一组；现场照放最后 */
 function buildExhibitionLayout(data) {
   const ex = data.exhibition;
-  const units = [];
-  if (ex) {
-    units.push({
-      id: 'ex-title', workId: ex.id, x: 0, z: 0, rot: 0, hostId: null, width: 3.4,
-      items: [{ kind: 'title', workId: ex.id, lx: 0, ly: 2.4, lz: 0.03, w: 3.3, h: 3.3, rz: 0, ry: 0 }],
-    });
-    const imgs = imagesForWork(ex, data);
-    const CH = 6;
-    for (let i = 0, k = 0; i < imgs.length; i += CH, k++) {
-      const files = imgs.slice(i, i + CH);
-      const packed = packUnitItems(files.map((f) => ({ kind: 'image', workId: ex.id, fileId: f.id })));
-      units.push({ id: 'ex-' + k, workId: ex.id, x: 0, z: 0, rot: 0, hostId: null, width: packed.width, items: packed.items });
+  if (!ex) return { v: 1, lx: 18, lz: ROOM_LZ, units: [], objects: [] };
+  const hasBody = bodyIsLong(ex);
+  const introItems = [{
+    kind: 'title', workId: ex.id, lx: hasBody ? -1.35 : 0, ly: 1.45, lz: 0.03,
+    w: 2.4, h: 2.4, rz: 0, ry: 0,
+  }];
+  if (hasBody) introItems.push({
+    kind: 'text', workId: ex.id, lx: 1.35, ly: 1.45, lz: 0.03,
+    w: 2.4, h: 2.4, rz: 0, ry: 0,
+  });
+  const intro = {
+    id: 'ex-title', workId: ex.id, x: 0, z: 0, rot: 0, hostId: null,
+    width: hasBody ? 5.1 : 2.4, items: introItems,
+  };
+  const images = exhibitionImages(ex, data);
+
+  const tryPack = (D, nb) => {
+    const objects = [];
+    const surfaces = makeSurfaces(nb, D, objects);
+    const used = surfaces.map(() => [0.4, 0.4]);
+    const place = (s, row, width, id, items) => {
+      const t = used[surfaces.indexOf(s)][row] + width / 2;
+      const x = s.ox + s.dx * t + s.nx * 0.03;
+      const z = s.oz + s.dz * t + s.nz * 0.03;
+      used[surfaces.indexOf(s)][row] += width + 0.45;
+      return { id, workId: ex.id, x: r3(x), z: r3(z), rot: r3(s.rot), hostId: s.hostId || null, width, items };
+    };
+    if (intro.width + 0.8 > surfaces[0].len) return null;
+    const placed = [];
+    placed.push(place(surfaces[0], 0, intro.width, intro.id, intro.items));
+    let si = 0, row = 0;
+    for (let i = 0; i < images.length; i++) {
+      const f = images[i];
+      for (;;) {
+        if (si >= surfaces.length) return null;
+        const s = surfaces[si];
+        const h = UNIT_ROWS[row].h;
+        const w = h * IMG_BOX_ASPECT;
+        if (used[si][row] + w + 0.4 <= s.len) {
+          placed.push(place(s, row, w, 'ex-' + i, [{
+            kind: 'image', workId: ex.id, fileId: f.id, lx: 0, ly: UNIT_ROWS[row].y, lz: 0.03,
+            w, h, rz: 0, ry: 0,
+          }]));
+          break;
+        }
+        if (row === 0) row = 1;
+        else { si += 1; row = 0; }
+      }
+    }
+    return { objects, units: placed };
+  };
+
+  let best = null;
+  for (const nb of [0, 2]) {
+    for (let D = 18; D <= 160; D += 2) {
+      const r = tryPack(D, nb);
+      if (r) { if (!best || D < best.D || (D === best.D && nb < best.nb)) best = { D, nb, ...r }; break; }
     }
   }
-  const layout = packIntoRoom(units);
-  if (ex) {
-    const zs = layout.objects.filter((o) => o.type === 'board').map((b) => b.z).sort((a, b) => a - b);
-    let aisle = 0;
-    if (zs.length >= 2) aisle = (zs[0] + zs[1]) / 2;
-    else if (zs.length === 1) aisle = (zs[0] + ROOM_LZ / 2) / 2;
-    layout.objects.push({
-      id: 'ex-redline', type: 'redline', x: 0, z: r3(aisle), rot: 0,
-      len: Math.max(6, layout.lx - 5), wave: Math.max(0.35, Math.min(0.7, ROOM_LZ / 26)), seed: 1.2,
-    });
-  }
+  if (!best) best = { D: 40, nb: 2, ...(tryPack(40, 2) || { objects: [], units: [intro] }) };
+  const layout = { v: 1, lx: best.D, lz: ROOM_LZ, units: best.units, objects: best.objects };
+  const zs = layout.objects.filter((o) => o.type === 'board').map((b) => b.z).sort((a, b) => a - b);
+  let aisle = 0;
+  if (zs.length >= 2) aisle = (zs[0] + zs[1]) / 2;
+  else if (zs.length === 1) aisle = (zs[0] + ROOM_LZ / 2) / 2;
+  layout.objects.push({
+    id: 'ex-redline', type: 'redline', x: 0, z: r3(aisle), rot: 0,
+    len: Math.max(6, layout.lx - 5), wave: 0.5, seed: 1.2,
+  });
   return layout;
 }
 
 function normalizeObject(o) {
   if (!o || typeof o !== 'object') return null;
   if (o.type === 'board') {
-    return { id: String(o.id || uid('b')), type: 'board', x: numOr(o.x, 0), z: numOr(o.z, 0), rot: numOr(o.rot, 0), w: clamp(numOr(o.w, 6), 1.5, 16), h: clamp(numOr(o.h, WALL_H), 2, WALL_H) };
+    return { id: String(o.id || uid('b')), type: 'board', x: numOr(o.x, 0), z: numOr(o.z, 0), rot: numOr(o.rot, 0), w: clamp(numOr(o.w, 6), 1.5, 90), h: clamp(numOr(o.h, WALL_H), 2, WALL_H) };
   }
   if (o.type === 'redline') {
     return { id: String(o.id || uid('l')), type: 'redline', x: numOr(o.x, 0), z: numOr(o.z, 0), rot: numOr(o.rot, 0), len: clamp(numOr(o.len, 8), 2, 120), wave: clamp(numOr(o.wave, 0.4), 0, 1.8), seed: numOr(o.seed, 0) };
@@ -479,18 +681,18 @@ function resolveSavedLayout(saved, works, data) {
     if (!su) { units.push(du); continue; }
     const work = works.find((w) => w.id === du.workId);
     const valid = new Set(imagesForWork(work, data).map((f) => f.id));
-    const defKey = (it) => (it.kind === 'title' ? 'title' : 'f' + it.fileId);
+    const defKey = (it) => (it.kind === 'title' || it.kind === 'text') ? it.kind : 'f' + it.fileId;
     const defMap = new Map(du.items.map((it) => [defKey(it), it]));
     const picked = [];
     const seen = new Set();
     for (const raw of (Array.isArray(su.items) ? su.items : [])) {
       if (!raw || typeof raw !== 'object') continue;
-      const key = raw.kind === 'title' ? 'title' : (raw.kind === 'image' && valid.has(raw.fileId)) ? 'f' + raw.fileId : null;
+      const key = (raw.kind === 'title' || raw.kind === 'text') ? raw.kind : (raw.kind === 'image' && valid.has(raw.fileId)) ? 'f' + raw.fileId : null;
       if (!key || seen.has(key)) continue;
       const base = defMap.get(key) || {};
       picked.push({
         kind: raw.kind, workId: du.workId, fileId: raw.fileId,
-        lx: numOr(raw.lx, base.lx ?? 0), ly: numOr(raw.ly, base.ly ?? 1.5), lz: numOr(raw.lz, base.lz ?? 0.03),
+        lx: numOr(raw.lx, base.lx ?? 0), ly: numOr(raw.ly, base.ly ?? 1.45), lz: numOr(raw.lz, base.lz ?? 0.03),
         w: numOr(raw.w, base.w ?? 1.6), h: numOr(raw.h, base.h ?? 1.6),
         rz: numOr(raw.rz, 0), ry: numOr(raw.ry, 0),
       });
@@ -531,13 +733,53 @@ function resolveSavedLayout(saved, works, data) {
 }
 
 /* ================= 静态场景材料 ================= */
-const WALL_MAT = new THREE.MeshStandardMaterial({ color: 0xb4aa98, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
-const FLOOR_MAT = new THREE.MeshStandardMaterial({ color: 0x5c5245, roughness: 0.82, metalness: 0.05, side: THREE.DoubleSide, envMapIntensity: 0.9 });
-const CEIL_MAT = new THREE.MeshStandardMaterial({ color: 0x3b332a, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+/* 程序生成的灰泥/水泥纹理，避免墙面是一张纯色纸 */
+function makeSurfaceTexture(base, opts = {}) {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = base; ctx.fillRect(0, 0, 256, 256);
+  let seed = opts.seed || 918273;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let i = 0; i < 55; i++) {
+    const x = rnd() * 256, y = rnd() *256, r = 12 + rnd() * 48;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const light = rnd() < 0.5;
+    g.addColorStop(0, light ? 'rgba(255,250,238,0.028)' : 'rgba(55,45,35,0.032)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  for (let i = 0; i < 5200; i++) {
+    const x = rnd() * 256, y = rnd() * 256;
+    ctx.fillStyle = rnd() < 0.5 ? 'rgba(255,250,240,0.04)' : 'rgba(52,43,34,0.035)';
+    ctx.fillRect(x, y, 1 + rnd() * 1.6, 1 + rnd() * 1.6);
+  }
+  if (opts.tile) {
+    ctx.strokeStyle = 'rgba(25,20,15,0.13)'; ctx.lineWidth = 2;
+    for (let i = 0; i <= 256; i += 128) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return tuneTexture(t, ANISO);
+}
+
+const WALL_TEX = makeSurfaceTexture('#b9ae9c', { seed: 11 });
+const FLOOR_TEX = makeSurfaceTexture('#5e5447', { seed: 29, tile: true });
+const BOARD_TEX = makeSurfaceTexture('#e6dfd0', { seed: 47 });
+const WALL_MAT = new THREE.MeshStandardMaterial({
+  map: WALL_TEX, bumpMap: WALL_TEX, bumpScale: 0.018, roughness: 0.95, metalness: 0, side: THREE.FrontSide,
+});
+const FLOOR_MAT = new THREE.MeshStandardMaterial({
+  map: FLOOR_TEX, roughness: 0.78, metalness: 0.05, envMapIntensity: 0.85, side: THREE.DoubleSide,
+});
+const CEIL_MAT = new THREE.MeshBasicMaterial({ color: 0x3f3529, side: THREE.DoubleSide });
 const LIGHT_MAT = new THREE.MeshBasicMaterial({ color: 0xffe9c4, side: THREE.DoubleSide });
-const BOARD_MAT = new THREE.MeshStandardMaterial({ color: 0xe3dbcb, roughness: 0.92, metalness: 0, envMapIntensity: 0.5 });
+const BOARD_MAT = new THREE.MeshStandardMaterial({ map: BOARD_TEX, roughness: 0.92, metalness: 0, envMapIntensity: 0.5 });
 const BOARD_FRAME_MAT = new THREE.MeshStandardMaterial({ color: 0x2a231c, roughness: 0.65, metalness: 0.2 });
-[WALL_MAT, FLOOR_MAT, CEIL_MAT, BOARD_MAT, BOARD_FRAME_MAT].forEach((m) => { m.userData.shared = true; });
+const BASE_MAT = new THREE.MeshStandardMaterial({ color: 0x362d24, roughness: 0.72, metalness: 0.04 });
+[WALL_MAT, FLOOR_MAT, CEIL_MAT, BOARD_MAT, BOARD_FRAME_MAT, BASE_MAT].forEach((m) => { m.userData.shared = true; });
 
 const sceneRoot = new THREE.Group();
 scene.add(sceneRoot);
@@ -648,14 +890,22 @@ function updatePanelLOD() {
 }
 
 /* ================= 场景几何 ================= */
-function addWallSegment(x0, z0, x1, z1, y0 = 0, y1 = WALL_H) {
+function addBox(mat, x0, z0, x1, z1, y0, y1, thick, tile = 0) {
   const dx = x1 - x0, dz = z1 - z0;
   const len = Math.hypot(dx, dz);
-  if (len < 0.01 || y1 - y0 < 0.01) return;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, y1 - y0), WALL_MAT);
+  if (len < 0.01 || y1 - y0 < 0.01) return null;
+  const geo = new THREE.BoxGeometry(len, y1 - y0, thick);
+  if (tile) {
+    const uv = geo.attributes.uv;
+    const su = len / tile, sv = (y1 - y0) / tile;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+    uv.needsUpdate = true;
+  }
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   mesh.rotation.y = -Math.atan2(dz, dx);
   sceneRoot.add(mesh);
+  return mesh;
 }
 function subtractSegs(segs, a, b) {
   const out = [];
@@ -666,27 +916,46 @@ function subtractSegs(segs, a, b) {
   }
   return out;
 }
-function addRoomSide(b, side, doors = []) {
+
+/* 厚墙 + 踢脚线：墙朝房间外侧长出 thickness，室内表面保持在原来的边界上 */
+function addRoomSide(b, side, doors = [], thick = 0.22) {
   const x0 = b.x0, x1 = b.x1, z0 = b.z0, z1 = b.z1;
   if (side === 'w' || side === 'e') {
-    const x = side === 'w' ? x0 - 0.012 : x1 + 0.012;
+    const faceX = side === 'w' ? x0 : x1;
+    const cx = faceX + (side === 'w' ? -thick / 2 : thick / 2);
+    const baseX = faceX + (side === 'w' ? 0.022 : -0.022);
     let segs = [[z0, z1]];
     const ds = doors.filter((d) => d.side === side);
     ds.forEach((d) => { segs = subtractSegs(segs, d.a, d.b); });
-    segs.forEach(([a, e]) => addWallSegment(x, a, x, e));
-    ds.forEach((d) => addWallSegment(x, d.a, x, d.b, DOOR_H, WALL_H));
+    segs.forEach(([a, e]) => {
+      addBox(WALL_MAT, cx, a, cx, e, 0, WALL_H, thick, 3.2);
+      addBox(BASE_MAT, baseX, a, baseX, e, 0.03, 0.17, 0.045, 0);
+    });
+    ds.forEach((d) => addBox(WALL_MAT, cx, d.a, cx, d.b, DOOR_H, WALL_H, thick, 3.2));
   } else {
-    const z = side === 'n' ? z0 - 0.012 : z1 + 0.012;
+    const faceZ = side === 'n' ? z0 : z1;
+    const cz = faceZ + (side === 'n' ? -thick / 2 : thick / 2);
+    const baseZ = faceZ + (side === 'n' ? 0.022 : -0.022);
     let segs = [[x0, x1]];
     const ds = doors.filter((d) => d.side === side);
     ds.forEach((d) => { segs = subtractSegs(segs, d.a, d.b); });
-    segs.forEach(([a, e]) => addWallSegment(a, z, e, z));
-    ds.forEach((d) => addWallSegment(d.a, z, d.b, z, DOOR_H, WALL_H));
+    segs.forEach(([a, e]) => {
+      addBox(WALL_MAT, a, cz, e, cz, 0, WALL_H, thick, 3.2);
+      addBox(BASE_MAT, a, baseZ, e, baseZ, 0.03, 0.17, 0.045, 0);
+    });
+    ds.forEach((d) => addBox(WALL_MAT, d.a, cz, d.b, cz, DOOR_H, WALL_H, thick, 3.2));
   }
+}
+
+function scalePlaneUv(geo, su, sv) {
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+  uv.needsUpdate = true;
+  return geo;
 }
 function addFloorCeil(x0, x1, z0, z1, h = WALL_H) {
   const w = x1 - x0, d = z1 - z0;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), FLOOR_MAT);
+  const floor = new THREE.Mesh(scalePlaneUv(new THREE.PlaneGeometry(w, d), w / 2.4, d / 2.4), FLOOR_MAT);
   floor.rotation.x = -Math.PI / 2; floor.position.set((x0 + x1) / 2, 0.01, (z0 + z1) / 2);
   sceneRoot.add(floor);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(w, d), CEIL_MAT);
@@ -694,7 +963,8 @@ function addFloorCeil(x0, x1, z0, z1, h = WALL_H) {
   sceneRoot.add(ceil);
 }
 function addFloorOnly(x0, x1, z0, z1) {
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), FLOOR_MAT);
+  const w = x1 - x0, d = z1 - z0;
+  const floor = new THREE.Mesh(scalePlaneUv(new THREE.PlaneGeometry(w, d), w / 2.4, d / 2.4), FLOOR_MAT);
   floor.rotation.x = -Math.PI / 2; floor.position.set((x0 + x1) / 2, 0.01, (z0 + z1) / 2);
   sceneRoot.add(floor);
 }
@@ -792,11 +1062,16 @@ function createItemMesh(item, work, data, opts) {
   mesh.userData.fileId = item.fileId;
   let panelRec = null;
   if (item.kind === 'title') {
-    const meta = [fmtDate(work.shot_at || work.created_at), (work.tags || []).join(' · ')].filter(Boolean).join('  ');
-    const tex = makeLabelTexture(work.title || '无题', meta);
+    const meta = [fmtDate(work.shot_at || work.created_at), authorNameOf(work, data), (work.tags || []).join(' · ')].filter(Boolean).join('  ');
+    const tex = makeLabelTexture(work.title || '无题', meta, bodyIsLong(work) ? '' : workBody(work));
     mesh.material.map = tex; mesh.material.color.set(0xffffff); mesh.material.needsUpdate = true;
     mesh.scale.set(item.w, item.h, 1);
     mesh.userData.kind = 'title';
+  } else if (item.kind === 'text') {
+    const tex = makeBodyTexture(work, authorNameOf(work, data));
+    mesh.material.map = tex; mesh.material.color.set(0xffffff); mesh.material.needsUpdate = true;
+    mesh.scale.set(item.w, item.h, 1);
+    mesh.userData.kind = 'text';
   } else {
     const file = data.fileById.get(item.fileId);
     if (file) { panelRec = makePanelRec(mesh, work, file, item.w, item.h); }
@@ -868,73 +1143,77 @@ function planHalls(data, savedLayouts) {
   const rooms = [];
   const corridorHalf = CORRIDOR_W / 2;
   const lobby = {
-    key: 'lobby', kind: 'lobby', name: '序厅', cx: 0, cz: 0, lx: 14, lz: 18, rot: 0,
-    doors: [{ side: 'w', a: -1.5, b: 1.5 }, { side: 'e', a: -1.5, b: 1.5 }, { side: 'n', a: -1.5, b: 1.5 }],
+    key: 'lobby', kind: 'lobby', name: '序厅', cx: 0, cz: 0, lx: 14, lz: 18, rot: 0, wallT: 0.24,
+    doors: [{ side: 'e', a: -1.5, b: 1.5 }, { side: 'n', a: -1.5, b: 1.5 }],
     wallSides: ['n', 's', 'w', 'e'], works: [],
   };
   rooms.push(lobby);
 
-  const phWorks = data.philiaId ? (data.authorWorks[data.philiaId] || []) : [];
-  const phSaved = data.philiaId && savedLayouts ? savedLayouts[data.philiaId] : null;
-  const phLayout = phSaved ? resolveSavedLayout(phSaved, phWorks, data) : buildDefaultAuthorLayout(phWorks, data);
-  const ph = {
-    key: 'philia', kind: 'philia', name: 'Philia · 缺席与在场',
-    cx: -7 - phLayout.lx / 2, cz: 0, lx: phLayout.lx, lz: phLayout.lz, rot: 0,
-    layout: phLayout, works: phWorks,
-    doors: [{ side: 'e', a: -1.5, b: 1.5 }], wallSides: ['n', 's', 'w', 'e'],
-  };
-  rooms.push(ph);
-
   const exLayout = buildExhibitionLayout(data);
   const ex = {
     key: 'ex', kind: 'ex', name: '我们的摄影展',
-    cx: 7 + exLayout.lx / 2, cz: 0, lx: exLayout.lx, lz: exLayout.lz, rot: Math.PI,
+    cx: 7 + exLayout.lx / 2, cz: 0, lx: exLayout.lx, lz: exLayout.lz, rot: Math.PI, wallT: 0.2,
     layout: exLayout, works: data.exhibition ? [data.exhibition] : [],
     doors: [{ side: 'w', a: -1.5, b: 1.5 }], wallSides: ['n', 's', 'w', 'e'],
   };
   rooms.push(ex);
 
-  // 各作者厅：沿走廊两侧，按侧分别向下排，互不重叠
-  const otherKeys = Object.keys(data.authorWorks).filter((k) => k !== data.philiaId && data.authorWorks[k].length);
+  // 作者展厅：作品够多的作者才有独立展厅；Philia 排在走廊最前面，不再单独放在大门西侧
+  const keys = Object.keys(data.authorWorks).filter((k) => data.authorWorks[k].length);
+  const ordered = data.philiaId && keys.includes(data.philiaId)
+    ? [data.philiaId, ...keys.filter((k) => k !== data.philiaId)] : keys;
+  const soloHalldefs = [];
+  const groupWorks = [];
+  for (const key of ordered) {
+    const works = orderedAuthorWorks(key, data.authorWorks[key], data);
+    if (works.length >= SOLO_MIN) {
+      const prof = data.profById[key];
+      soloHalldefs.push({ key, owner: key, name: (prof && prof.nickname) || (key === 'anon' ? 'LuDao 文学社' : '匿名'), works });
+    } else {
+      groupWorks.push(...works);
+    }
+  }
+  if (groupWorks.length) {
+    soloHalldefs.push({ key: 'group', owner: null, name: '群展 · 其他作者', works: groupWorks, isGroup: true });
+  }
+
   const sideTop = { '-1': -9 - 2, '1': -9 - 2 };
   const corridorDoors = [];
-  otherKeys.forEach((key, i) => {
-    const works = data.authorWorks[key];
-    const layout = savedLayouts && savedLayouts[key] ? resolveSavedLayout(savedLayouts[key], works, data) : buildDefaultAuthorLayout(works, data);
+  soloHalldefs.forEach((def, i) => {
+    const layout = savedLayouts && def.owner && savedLayouts[def.owner]
+      ? resolveSavedLayout(savedLayouts[def.owner], def.works, data)
+      : buildDefaultAuthorLayout(def.works, data);
     const side = i % 2 === 0 ? -1 : 1;
     const lz = layout.lz;
     const cz = sideTop[String(side)] - lz / 2;
     sideTop[String(side)] = cz - lz / 2 - 2;
     const lx = layout.lx;
     const cx = side < 0 ? (-corridorHalf - lx / 2) : (corridorHalf + lx / 2);
-    const prof = data.profById[key];
-    const name = prof && prof.nickname ? prof.nickname : (key === 'anon' ? 'LuDao 文学社' : '匿名');
     const doorSide = side < 0 ? 'e' : 'w';
-    const room = {
-      key, kind: 'author', owner: key, name,
-      cx, cz, lx, lz, rot: side < 0 ? 0 : Math.PI,
-      layout, works,
+    rooms.push({
+      key: def.key, kind: 'author', owner: def.owner, name: def.name,
+      cx, cz, lx, lz, rot: side < 0 ? 0 : Math.PI, wallT: 0.2,
+      layout, works: def.works, isGroup: !!def.isGroup,
       doors: [{ side: doorSide, a: cz - 1.5, b: cz + 1.5 }], wallSides: ['n', 's', 'w', 'e'],
-    };
-    rooms.push(room);
+    });
     corridorDoors.push({ side: side < 0 ? 'w' : 'e', a: cz - 1.5, b: cz + 1.5 });
   });
 
   const corridorEnd = Math.min(sideTop['-1'], sideTop['1']);
   const corridor = {
     key: 'corridor', kind: 'corridor', name: '走廊', cx: 0, cz: (-9 + corridorEnd) / 2, lx: CORRIDOR_W, lz: (-9 - corridorEnd), rot: 0,
-    corridor: true, wallSides: ['w', 'e'], doors: corridorDoors, works: [],
+    wallT: 0.3, corridor: true, wallSides: ['w', 'e'], doors: corridorDoors, works: [],
   };
   rooms.push(corridor);
 
-  const forumLz = 16, forumLx = 24;
+  const forumLz = 18, forumLx = 26;
   const forum = {
-    key: 'forum', kind: 'forum', name: '论坛', cx: 0, cz: corridorEnd - forumLz / 2, lx: forumLx, lz: forumLz, rot: 0,
+    key: 'forum', kind: 'forum', name: '论坛', cx: 0, cz: corridorEnd - forumLz / 2, lx: forumLx, lz: forumLz, rot: 0, wallT: 0.2,
     doors: [{ side: 's', a: -1.5, b: 1.5 }], wallSides: ['n', 's', 'w', 'e'], works: [],
   };
   rooms.push(forum);
 
-  return { rooms, lobby, ph, ex, corridor, forum, corridorEnd };
+  return { rooms, lobby, ex, corridor, forum, corridorEnd };
 }
 
 /* 本房间的入口位置（刚进门），用来传送 */
@@ -958,26 +1237,27 @@ function placePosts(forum, posts, data) {
   for (const p of posts) {
     if (wi >= walls.length) break;
     let wall = walls[wi];
-    let w = UNIT_ROWS[ri].h * 0.82;
+    let w = UNIT_ROWS[ri].h * POST_ASPECT;
     while (cur + w > wall.len - 0.55) {
       ri += 1;
       if (ri >= UNIT_ROWS.length) { wi += 1; ri = 0; cur = 0.55; if (wi >= walls.length) break; wall = walls[wi]; }
       else { cur = 0.55; }
-      w = UNIT_ROWS[ri].h * 0.82;
+      w = UNIT_ROWS[ri].h * POST_ASPECT;
     }
     if (wi >= walls.length) break;
     const y = UNIT_ROWS[ri].y;
     const tx = wall.ox + wall.dx * (cur + w / 2) + wall.nx * 0.055;
     const tz = wall.oz + wall.dz * (cur + w / 2) + wall.nz * 0.055;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: makePostTexture(p) }));
+    const replies = data.repliesByPost && data.repliesByPost[p.id] ? data.repliesByPost[p.id] : [];
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: makePostTexture(p, replies) }));
     mesh.position.set(tx, y, tz);
     mesh.rotation.y = wall.rotY;
     mesh.scale.set(w, UNIT_ROWS[ri].h, 1);
     mesh.userData = { kind: 'post', postId: p.id };
     sceneRoot.add(mesh);
     state.interactive.push(mesh);
-    spots.set(p.id, { x: tx, z: tz, nx: wall.nx, nz: wall.nz });
-    cur += w + 0.3;
+    spots.set(p.id, { x: tx, z: tz, nx: wall.nx, nz: wall.nz, postId: p.id });
+    cur += w + 0.32;
   }
   return spots;
 }
@@ -1019,7 +1299,7 @@ function addRoomContent(room, data, obstacles) {
     const totalRot = room.rot + unit.rot;
     const nx = Math.sin(totalRot), nz = Math.cos(totalRot);
     if (!state.unitSpots.has(work.id)) state.unitSpots.set(work.id, []);
-    state.unitSpots.get(work.id).push({ x: pos.x, z: pos.z, nx, nz, room });
+    state.unitSpots.get(work.id).push({ x: pos.x, z: pos.z, nx, nz, room, width: unit.width });
   }
   computeBoardObstacles(room, room.layout, obstacles);
 }
@@ -1072,24 +1352,24 @@ function buildPublicHall(data, layoutRows) {
   const saved = layoutsByOwner(layoutRows);
   state.savedLayouts = saved;
   const plan = planHalls(data, saved);
-  const { rooms, lobby, ph, ex, corridor, forum } = plan;
+  const { rooms, lobby, ex, corridor, forum } = plan;
 
   for (const r of rooms) {
     const b = roomBounds(r);
     addFloorCeil(b.x0, b.x1, b.z0, b.z1, WALL_H);
-    for (const side of r.wallSides) addRoomSide(b, side, r.doors || []);
+    for (const side of r.wallSides) addRoomSide(b, side, r.doors || [], r.wallT || 0.22);
     addCeilingLights(r);
   }
 
   // 序厅横幅
-  addBanner(makeBannerTexture('LuDao 文学社 · 三维展厅', '每个人的作品，都在自己的展厅里'), 6.2, 1.55, 0, 4.35, -9 + 0.05, 0);
-  addBanner(makeBannerTexture('Philia · 缺席与在场', '西厅 · WEST GALLERY    个人展厅'), 4.6, 1.15, -7 + 0.05, 4.45, 0, Math.PI / 2);
-  addBanner(makeBannerTexture('我们的摄影展', '东厅 · EAST GALLERY    58 个版面'), 4.6, 1.15, 7 - 0.05, 4.45, 0, -Math.PI / 2);
-  addBanner(makeBannerTexture('文字与影像', 'LuDao Literature Society'), 6.6, 1.65, 0, 4.1, 9 - 0.05, Math.PI);
+  addBanner(makeBannerTexture('LuDao 文学社 · 三维展厅', '每个人的作品，都在自己的展厅里'), 6.2, 1.3, 0, 3.82, -9 + 0.05, 0);
+  addBanner(makeBannerTexture('观展路线', '东 · 摄影展 / 北 · 走廊展厅 / 尽头 · 论坛'), 4.6, 1.0, -7 + 0.05, 3.85, 0, Math.PI / 2);
+  addBanner(makeBannerTexture('我们的摄影展', '东厅 · 版面按顺序挂放'), 4.6, 1.0, 7 - 0.05, 3.85, 0, -Math.PI / 2);
+  addBanner(makeBannerTexture('文字与影像', 'LuDao Literature Society'), 6.6, 1.4, 0, 3.65, 9 - 0.05, Math.PI);
 
-  // 论坛文字牌
+  // 论坛文字牌（帖子牌上带着评论）
   state.postSpots = placePosts(forum, data.posts || [], data);
-  addBanner(makeBannerTexture('论坛', '每个人都在说点什么'), 4.4, 1.1, 0, 4.35, forum.cz + forum.lz / 2 - 0.05, Math.PI);
+  addBanner(makeBannerTexture('论坛', '每个人都在说点什么'), 4.6, 1.0, 0, 3.85, forum.cz + forum.lz / 2 - 0.05, Math.PI);
 
   // 展厅内容
   for (const r of rooms) {
@@ -1152,12 +1432,34 @@ function teleportToRoom(room) {
   const e = entryFor(room);
   teleportTo(e.x, e.z, e.yaw, 0);
 }
+/* 检查从观看点到作品之间是否被展板挡住（避免跳转后正对一块展板背面） */
+function sightBlockedFrom(x1, z1, x2, z2) {
+  const dx = x2 - x1, dz = z2 - z1;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.9) return false;
+  const ux = dx / dist, uz = dz / dist;
+  const end = dist - 0.7;
+  for (let d = 0.3; d < end; d += 0.35) {
+    const px = x1 + ux * d, pz = z1 + uz * d;
+    for (const o of state.obstacles) {
+      if (px > o.x0 - 0.15 && px < o.x1 + 0.15 && pz > o.z0 - 0.15 && pz < o.z1 + 0.15) return true;
+    }
+  }
+  return false;
+}
+
 function teleportToWork(workId) {
   const spots = state.unitSpots.get(workId) || [];
   for (const s of spots) {
-    for (const d of [3.6, 2.4, 1.6]) {
-      const px = s.x + s.nx * d, pz = s.z + s.nz * d;
-      if (isWalkable(px, pz)) {
+    const vTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const hTan = Math.max(0.08, vTan * Math.max(0.42, camera.aspect));
+    const fit = clamp(((s.width || 5) / 2 + 0.8) / hTan, 3.2, 18);
+    const candidates = [fit, fit * 0.75, fit * 0.5, 5.5, 3.8, 2.6, 1.6];
+    for (const requireSight of [true, false]) {
+      for (const d of candidates) {
+        const px = s.x + s.nx * d, pz = s.z + s.nz * d;
+        if (!isWalkable(px, pz)) continue;
+        if (requireSight && sightBlockedFrom(px, pz, s.x, s.z)) continue;
         const yaw = lookYawTo(s.x, s.z, px, pz);
         teleportTo(px, pz, yaw, clamp(Math.atan2(2.2 - player.h, d), -0.25, 0.35));
         return true;
@@ -1171,7 +1473,7 @@ function teleportToWork(workId) {
 function teleportToPost(postId) {
   const s = state.postSpots.get(postId);
   if (s) {
-    for (const d of [2.6, 1.8, 1.2]) {
+    for (const d of [6.2, 4.6, 3.6, 2.6, 1.8, 1.2]) {
       const px = s.x + s.nx * d, pz = s.z + s.nz * d;
       if (isWalkable(px, pz)) {
         teleportTo(px, pz, lookYawTo(s.x, s.z, px, pz), clamp(Math.atan2(2.2 - player.h, d), -0.2, 0.35));
@@ -1251,58 +1553,254 @@ function handleTap(clientX, clientY) {
 }
 
 /* ================= 查看器 ================= */
-let viewerList = [], viewerIdx = 0, viewerWork = null;
-function viewerEls() { return { root: $('#viewer'), img: $('#viewer-img'), title: $('#viewer-title'), kicker: $('#viewer-kicker'), count: $('#viewer-count'), meta: $('#viewer-meta'), text: $('#viewer-text') }; }
+let viewerList = [], viewerIdx = 0, viewerWork = null, viewerPost = null, viewerMode = 'work';
+const vg = {
+  scale: 1, tx: 0, ty: 0, pointers: new Map(), mode: 'idle',
+  startX: 0, startY: 0, startDist: 1, startScale: 1, lastX: 0, lastY: 0, startTime: 0,
+  moved: false, lastTap: 0, lastTapX: 0, lastTapY: 0,
+};
+
+function viewerEls() {
+  return {
+    root: $('#viewer'), stage: $('#viewer-stage'), img: $('#viewer-img'), title: $('#viewer-title'),
+    kicker: $('#viewer-kicker'), count: $('#viewer-count'), meta: $('#viewer-meta'), text: $('#viewer-text'),
+    comments: $('#viewer-comments'), open: $('#viewer-open'), info: $('#viewer-info'),
+  };
+}
+
+function applyViewerTransform() {
+  const img = $('#viewer-img');
+  if (!img) return;
+  if (vg.scale <= 1.001) { vg.scale = 1; vg.tx = 0; vg.ty = 0; img.style.transform = ''; img.style.cursor = ''; return; }
+  const rect = $('#viewer-stage').getBoundingClientRect();
+  const maxX = Math.max(0, (rect.width * (vg.scale - 1)) / 2);
+  const maxY = Math.max(0, (rect.height * (vg.scale - 1)) / 2);
+  vg.tx = clamp(vg.tx, -maxX, maxX);
+  vg.ty = clamp(vg.ty, -maxY, maxY);
+  img.style.transform = `translate(${vg.tx}px, ${vg.ty}px) scale(${vg.scale})`;
+  img.style.cursor = vg.scale > 1 ? 'grab' : 'zoom-in';
+}
+function resetViewerZoom() {
+  vg.scale = 1; vg.tx = 0; vg.ty = 0; vg.pointers.clear(); vg.mode = 'idle';
+  const img = $('#viewer-img');
+  if (img) { img.style.transform = ''; img.classList.remove('dragging'); }
+}
+function toggleViewerZoom() {
+  if (vg.scale > 1.01) { vg.scale = 1; vg.tx = 0; vg.ty = 0; }
+  else { vg.scale = 2.2; vg.tx = 0; vg.ty = 0; }
+  applyViewerTransform();
+}
+
+function renderViewerComments(post) {
+  const v = viewerEls();
+  if (!post) { v.comments.hidden = true; v.comments.replaceChildren(); return; }
+  const replies = (state.data.repliesByPost && state.data.repliesByPost[post.id]) || [];
+  v.comments.hidden = false;
+  v.comments.replaceChildren();
+  v.comments.append(h('h4', {}, replies.length ? `评论（${replies.length}）` : '评论'));
+  if (!replies.length) { v.comments.append(h('div', { class: 'viewer-empty' }, '还没有评论。')); return; }
+  replies.forEach((r) => {
+    v.comments.append(h('div', { class: 'viewer-comment' },
+      h('div', { class: 'vc-meta' }, `${r.nickname || '匿名'} · ${fmtDate(r.created_at)}`),
+      h('div', { class: 'vc-body' }, r.body || ''),
+    ));
+  });
+}
+
 function openViewer({ post }) {
   const v = viewerEls();
+  viewerMode = 'post'; viewerPost = post || null; viewerWork = null; viewerList = []; viewerIdx = -1;
+  resetViewerZoom();
   v.root.hidden = false;
+  v.root.classList.add('post-mode');
+  v.root.classList.remove('hide-info');
   v.kicker.textContent = '论坛';
   v.title.textContent = (post && (post.title || '（无题）')) || '';
   v.count.textContent = '';
-  v.meta.textContent = (post && post.nickname) || '';
+  v.meta.textContent = [post && post.nickname, post && fmtDate(post.created_at)].filter(Boolean).join(' · ');
   v.text.textContent = (post && post.body) || '';
-  v.img.style.display = 'none';
-  $('#viewer-prev').style.display = 'none';
-  $('#viewer-next').style.display = 'none';
+  v.img.removeAttribute('src');
+  v.open.hidden = true;
+  renderViewerComments(post);
 }
+
 function openWorkViewer(workId, fileId) {
   const data = state.data;
   const work = data.works.find((w) => w.id === workId);
   if (!work) return;
-  const files = imagesForWork(work, data);
-  if (!files.length) return;
-  viewerWork = work;
+  const files = work === data.exhibition ? exhibitionImages(work, data) : imagesForWork(work, data);
+  viewerMode = 'work'; viewerPost = null; viewerWork = work;
   viewerList = files.map((f) => fileUrl(f.path));
-  viewerIdx = Math.max(0, files.findIndex((f) => f.id === fileId));
+  viewerIdx = files.length ? Math.max(0, files.findIndex((f) => f.id === fileId)) : -1;
   if (viewerIdx < 0) viewerIdx = 0;
   showViewer();
 }
+
 function showViewer() {
   const v = viewerEls();
   const w = viewerWork;
   v.root.hidden = false;
-  $('#viewer-prev').style.display = viewerList.length > 1 ? '' : 'none';
-  $('#viewer-next').style.display = viewerList.length > 1 ? '' : 'none';
-  v.kicker.textContent = w ? (((w.tags || [])[0]) || '作品') : '';
-  v.title.textContent = (w && w.title) || '（无题）';
-  v.count.textContent = viewerList.length > 1 ? `${viewerIdx + 1} / ${viewerList.length}` : '';
-  const owner = w && state.data.profById[w.owner];
-  v.meta.textContent = [fmtDate(w && (w.shot_at || w.created_at)), owner ? owner.nickname : ''].filter(Boolean).join(' · ');
+  const hasImg = viewerMode === 'work' && viewerList.length > 0;
+  v.root.classList.toggle('post-mode', !hasImg);
+  v.root.classList.remove('hide-info');
+  v.kicker.textContent = w ? (((w.tags || [])[0]) || '作品') : '论坛';
+  v.title.textContent = viewerMode === 'post'
+    ? ((viewerPost && (viewerPost.title || '（无题）')) || '')
+    : ((w && w.title) || '（无题）');
+  $('#viewer-prev').style.display = hasImg && viewerList.length > 1 ? '' : 'none';
+  $('#viewer-next').style.display = hasImg && viewerList.length > 1 ? '' : 'none';
+  if (viewerMode === 'post') {
+    const p = viewerPost;
+    v.count.textContent = '';
+    v.meta.textContent = [p && p.nickname, p && fmtDate(p.created_at)].filter(Boolean).join(' · ');
+    v.text.textContent = (p && p.body) || '';
+    v.img.removeAttribute('src');
+    v.open.hidden = true;
+    renderViewerComments(p);
+    return;
+  }
+  v.meta.textContent = [fmtDate(w && (w.shot_at || w.created_at)), authorNameOf(w, state.data)].filter(Boolean).join(' · ');
   v.text.textContent = (w && w.body) || '';
-  v.img.style.display = '';
+  renderViewerComments(null);
+  v.count.textContent = viewerList.length > 1 ? `${viewerIdx + 1} / ${viewerList.length}` : '';
+  if (!hasImg) {
+    v.img.removeAttribute('src');
+    v.open.hidden = true;
+    return;
+  }
+  resetViewerZoom();
   v.img.src = viewerList[viewerIdx] || '';
   v.img.alt = (w && w.title) || '';
+  v.open.href = viewerList[viewerIdx] || '#';
+  v.open.hidden = false;
 }
-function closeViewer() { const v = viewerEls(); v.root.hidden = true; v.img.src = ''; viewerList = []; viewerWork = null; }
+function closeViewer() {
+  const v = viewerEls();
+  v.root.hidden = true;
+  v.root.classList.remove('post-mode', 'hide-info');
+  v.img.removeAttribute('src');
+  resetViewerZoom();
+  viewerList = []; viewerIdx = 0; viewerWork = null; viewerPost = null;
+}
+function stepViewer(delta) {
+  if (viewerMode !== 'work' || viewerList.length < 2) return;
+  viewerIdx = (viewerIdx + delta + viewerList.length) % viewerList.length;
+  showViewer();
+}
+
 $('#viewer-close').addEventListener('click', closeViewer);
-$('#viewer-prev').addEventListener('click', () => { if (!viewerList.length) return; viewerIdx = (viewerIdx - 1 + viewerList.length) % viewerList.length; showViewer(); });
-$('#viewer-next').addEventListener('click', () => { if (!viewerList.length) return; viewerIdx = (viewerIdx + 1) % viewerList.length; showViewer(); });
+$('#viewer-prev').addEventListener('click', () => stepViewer(-1));
+$('#viewer-next').addEventListener('click', () => stepViewer(1));
+$('#viewer-info-btn').addEventListener('click', () => { $('#viewer').classList.toggle('hide-info'); });
 window.addEventListener('keydown', (e) => {
   if ($('#viewer').hidden) return;
-  if (e.key === 'ArrowLeft') $('#viewer-prev').click();
-  if (e.key === 'ArrowRight') $('#viewer-next').click();
+  if (e.key === 'ArrowLeft') stepViewer(-1);
+  if (e.key === 'ArrowRight') stepViewer(1);
   if (e.key === 'Escape') closeViewer();
 });
+
+/* 图片查看器手势：左右滑动切换、双指/双击/滚轮缩放、放大后拖动 */
+(function bindViewerGestures() {
+  const stage = $('#viewer-stage');
+  if (!stage) return;
+  const img = () => $('#viewer-img');
+  const active = () => !$('#viewer').hidden && viewerMode === 'work' && viewerList.length > 0;
+  stage.addEventListener('pointerdown', (e) => {
+    if (!active() || e.target.closest('.nav-btn')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    vg.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    stage.setPointerCapture && stage.setPointerCapture(e.pointerId);
+    if (vg.pointers.size === 1) {
+      if (vg.scale > 1.01) { vg.mode = 'pan'; vg.lastX = e.clientX; vg.lastY = e.clientY; }
+      else { vg.mode = 'swipe'; vg.startX = e.clientX; vg.startY = e.clientY; vg.startTime = performance.now(); vg.moved = false; }
+    } else if (vg.pointers.size === 2) {
+      const arr = [...vg.pointers.values()];
+      vg.mode = 'pinch';
+      vg.startDist = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y) || 1;
+      vg.startScale = vg.scale;
+    }
+    img().classList.add('dragging');
+    e.preventDefault();
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!vg.pointers.has(e.pointerId)) return;
+    vg.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (vg.mode === 'pinch' && vg.pointers.size >= 2) {
+      const arr = [...vg.pointers.values()];
+      const dist = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y) || 1;
+      vg.scale = clamp(vg.startScale * dist / vg.startDist, 1, 5);
+      if (vg.scale < 1.01) { vg.tx = 0; vg.ty = 0; }
+      applyViewerTransform();
+      e.preventDefault();
+      return;
+    }
+    if (vg.mode === 'pan') {
+      const dx = e.clientX - vg.lastX, dy = e.clientY - vg.lastY;
+      vg.lastX = e.clientX; vg.lastY = e.clientY;
+      vg.tx += dx; vg.ty += dy;
+      applyViewerTransform();
+      e.preventDefault();
+      return;
+    }
+    if (vg.mode === 'swipe') {
+      const dx = e.clientX - vg.startX, dy = e.clientY - vg.startY;
+      if (Math.abs(dx) > 5 || Math.abs(dy) > 5) vg.moved = true;
+      if (vg.moved) img().style.transform = `translate(${dx * 0.35}px, ${dy * 0.18}px) scale(1)`;
+      e.preventDefault();
+    }
+  });
+  const end = (e) => {
+    if (!vg.pointers.has(e.pointerId)) return;
+    vg.pointers.delete(e.pointerId);
+    const el = img();
+    if (vg.mode === 'pinch') {
+      if (vg.pointers.size === 0) { vg.mode = 'idle'; applyViewerTransform(); }
+      else if (vg.pointers.size === 1) {
+        const p = [...vg.pointers.values()][0];
+        vg.mode = vg.scale > 1.01 ? 'pan' : 'swipe';
+        vg.lastX = p.x; vg.lastY = p.y; vg.startX = p.x; vg.startY = p.y; vg.startTime = performance.now();
+      }
+      el.classList.remove('dragging');
+      return;
+    }
+    if (vg.mode === 'swipe' && vg.pointers.size === 0) {
+      const dx = e.clientX - vg.startX, dy = e.clientY - vg.startY;
+      const dt = performance.now() - vg.startTime;
+      el.classList.remove('dragging');
+      if (!vg.moved && dt < 320) {
+        const now = performance.now();
+        if (now - vg.lastTap < 320 && Math.abs(e.clientX - vg.lastTapX) < 28 && Math.abs(e.clientY - vg.lastTapY) < 28) {
+          vg.lastTap = 0;
+          toggleViewerZoom();
+          return;
+        }
+        vg.lastTap = now; vg.lastTapX = e.clientX; vg.lastTapY = e.clientY;
+      }
+      if (vg.moved && Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        el.style.transform = '';
+        stepViewer(dx < 0 ? 1 : -1);
+      } else {
+        applyViewerTransform();
+      }
+      vg.mode = 'idle';
+      return;
+    }
+    if (vg.mode === 'pan' && vg.pointers.size === 0) {
+      el.classList.remove('dragging');
+      vg.mode = 'idle';
+      applyViewerTransform();
+    }
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  stage.addEventListener('wheel', (e) => {
+    if (!active()) return;
+    e.preventDefault();
+    vg.scale = clamp(vg.scale * Math.exp(-e.deltaY * 0.0015), 1, 5);
+    if (vg.scale <= 1.01) { vg.tx = 0; vg.ty = 0; }
+    applyViewerTransform();
+  }, { passive: false });
+})();
 
 /* ================= 目录 ================= */
 function buildIndex(data) {
@@ -1320,11 +1818,14 @@ function buildIndex(data) {
     if (r.kind === 'lobby' || r.kind === 'corridor') return;
     addGroup(r.name);
     if (r.kind === 'forum') {
-      (data.posts || []).forEach((p) => addItem(p.title || '（无题）', p.nickname || '', () => teleportToPost(p.id)));
+      (data.posts || []).forEach((p) => { const n = (data.repliesByPost && data.repliesByPost[p.id] || []).length; addItem(p.title || '（无题）', `${p.nickname || '匿名'}${n ? ' · ' + n + ' 条评论' : ''}`, () => teleportToPost(p.id)); });
       if (!(data.posts || []).length) addItem('论坛暂时没有帖子', '', () => teleportToRoom(r));
       return;
     }
-    (r.works || []).forEach((w) => addItem(w.title || '（无题）', fmtDate(w.shot_at || w.created_at), () => { if (!teleportToWork(w.id)) teleportToRoom(r); }));
+    (r.works || []).forEach((w) => {
+      const sub = [r.isGroup ? authorNameOf(w, data) : '', fmtDate(w.shot_at || w.created_at)].filter(Boolean).join(' · ');
+      addItem(w.title || '（无题）', sub, () => { if (!teleportToWork(w.id)) teleportToRoom(r); });
+    });
     if (!(r.works || []).length) addItem('这个展厅还空着', '', () => teleportToRoom(r));
   });
 }
@@ -1665,8 +2166,7 @@ function buildInspector() {
     const rec = ed.unitRecs.get(sel.unitId); if (!rec) return;
     const it = rec.items.find((x) => x.idx === sel.itemIdx); if (!it) return;
     const item = it.item, u = rec.unit, lim = unitLimit(u);
-    const isTitle = item.kind === 'title';
-    const what = isTitle ? '标题牌' : '图片';
+    const what = item.kind === 'title' ? '标题牌' : item.kind === 'text' ? '文字牌' : '图片';
     add(head(`${what} · 《${rec.work.title || '无题'}》`,
       back('← 整体单元', () => selectUnit(u.id)), focusBtn));
     add(h('p', { class: 'cu-hint' }, '拖动这张画面可以移动它；下面的滑杆可以调大小、平面旋转和朝向。'));
@@ -1832,10 +2332,10 @@ function disposeObject3D(obj) {
 
 function addBoard() {
   const id = uid('b');
-  const zCandidates = [-6, 0, 6, -3, 3];
+  const half = Math.max(2, ed.layout.lz / 2 - 3);
+  const zCandidates = [0, -half, half, -half / 2, half / 2];
   let z = 0;
   for (const c of zCandidates) {
-    if (Math.abs(c) > ed.layout.lz / 2 - 2) continue;
     if ([...ed.boardRecs.values()].every((r) => Math.abs(r.board.z - c) > 2.2)) { z = c; break; }
   }
   const board = { id, type: 'board', x: 0, z, rot: 0, w: Math.min(6, Math.max(2, ed.layout.lx - 4)), h: WALL_H };
@@ -2123,7 +2623,6 @@ function mountEditorLayout(layout) {
   ed.room = room;
   ed.selection = null;
   createEditorRecs(layout);
-  for (const rec of state.panels) beginPanelLoad(rec);
   frameRoom();
   refreshUI();
 }
@@ -2142,8 +2641,10 @@ async function startCurate() {
   try { await loadTexturesPreload(); } catch (_) {}
   try {
     state.data = await fetchData();
-    const works = state.data.authorWorks[USER.id] || state.data.works.filter((w) => w.owner === USER.id);
+    const rawWorks = state.data.authorWorks[USER.id] || state.data.works.filter((w) => w.owner === USER.id);
+    const works = orderedAuthorWorks(USER.id, rawWorks, state.data);
     if (!works.length) { failCurate('你还没有发布过作品，发布之后再回来策展吧。'); return; }
+    if (works.length < SOLO_MIN) { failCurate(`你的作品现在还放在群展里；作品满 ${SOLO_MIN} 件后会拥有自己的展厅，就可以自主策展了。`); return; }
     const rows = await api(`hall_layouts?select=owner,layout&owner=eq.${encodeURIComponent(USER.id)}&limit=1`).catch(() => []);
     const saved = rows && rows[0] ? rows[0].layout : null;
     const layout = saved && saved.v === 1 && Array.isArray(saved.units)
@@ -2251,7 +2752,7 @@ function bindCurateUI() {
   });
   $('#cu-reset').addEventListener('click', async () => {
     if (!confirm('恢复默认布局？你自己摆放的位置、展板和红线都会被清掉。')) return;
-    ed.layout = buildDefaultAuthorLayout(state.data.authorWorks[USER.id] || state.data.works.filter((w) => w.owner === USER.id), state.data);
+    ed.layout = buildDefaultAuthorLayout(orderedAuthorWorks(USER.id, state.data.authorWorks[USER.id] || state.data.works.filter((w) => w.owner === USER.id), state.data), state.data);
     try {
       await api(`hall_layouts?owner=eq.${encodeURIComponent(USER.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
     } catch (_) { /* 忽略 */ }
@@ -2270,7 +2771,7 @@ function bindCurateUI() {
 bindCurateUI();
 
 /* 调试与测试用的小把手（不影响正常使用） */
-window.__hall = { state, player, camera, renderer, scene, teleportTo, teleportToWork, teleportToRoom, ed, canvas };
+window.__hall = { state, player, camera, renderer, scene, teleportTo, teleportToWork, teleportToRoom, openWorkViewer, openViewer, ed, canvas };
 
 start().catch((e) => {
   if (CURATE) { failCurate('展厅加载失败：' + (e && e.message || e)); return; }
