@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LuDao 文学社 · 三维展厅</title>
+<meta name="theme-color" content="#0d0b09">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="scene" aria-label="三维展厅"></canvas>
+<div id="vignette" aria-hidden="true"></div>
+
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span class="brand-title">LuDao 文学社 · 三维展厅</span>
+      <span class="brand-sep">·</span>
+      <span id="zone-name" class="brand-zone">序厅</span>
+    </div>
+    <div class="hud-actions">
+      <button id="btn-index" class="round-btn" aria-label="展厅目录" title="展厅目录">
+        <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+  <div id="zone-toast" class="zone-toast" aria-live="polite"></div>
+  <div id="joystick" class="joystick" aria-label="行走摇杆">
+    <div class="joy-ring"></div>
+    <div id="joy-knob" class="joy-knob"></div>
+  </div>
+  <div id="key-hint" class="key-hint">拖动环视 · WASD / 摇杆行走 · 点击画面细读</div>
+</div>
+
+<div id="intro">
+  <div class="intro-bg"></div>
+  <div class="intro-inner">
+    <div class="intro-kicker">LUDAO LITERATURE SOCIETY<span> · </span>文字与影像</div>
+    <h1 class="intro-title">LuDao 三维展厅</h1>
+    <div class="intro-rule"></div>
+    <p class="intro-lead">入口是 Philia 的「缺席与在场」和《我们的摄影展》，沿走廊往里，是每个发布者自己的展厅，尽头是论坛。每个人发的东西会自己出现在这里。</p>
+    <div class="intro-actions">
+      <button id="enter-btn" class="enter-btn" disabled>进入展厅</button>
+    </div>
+    <div class="intro-hint">拖动环视 · 触屏摇杆或 WASD 行走 · 点击任意画面可放大细读</div>
+    <div class="intro-load"><span id="load-state">正在布置展厅…</span><span class="intro-bar"><i id="load-bar"></i></span></div>
+    <div class="intro-foot">内容来自 <a href="https://plhy-philia.github.io/ldwxs/v2/">LuDao文学社 · 文字与影像</a></div>
+  </div>
+</div>
+
+<div id="index-panel" class="side-panel" hidden>
+  <div class="side-head">
+    <div class="side-title">展厅目录</div>
+    <button class="icon-close" id="index-close" aria-label="关闭">×</button>
+  </div>
+  <div class="side-body" id="index-list"></div>
+  <div class="side-foot">点任意条目前往该处。</div>
+</div>
+
+<div id="viewer" class="viewer-overlay" hidden>
+  <div class="viewer-head">
+    <button class="viewer-close" id="viewer-close" aria-label="回到展厅">← 回到展厅</button>
+    <div class="viewer-heading">
+      <div id="viewer-kicker" class="viewer-kicker"></div>
+      <div id="viewer-title" class="viewer-title"></div>
+    </div>
+    <div id="viewer-count" class="viewer-count"></div>
+  </div>
+  <div class="viewer-body">
+    <div class="stage" id="viewer-stage">
+      <button class="nav-btn prev" id="viewer-prev" aria-label="上一张">‹</button>
+      <div class="img-box" id="viewer-imgbox"><img id="viewer-img" alt=""></div>
+      <button class="nav-btn next" id="viewer-next" aria-label="下一张">›</button>
+    </div>
+    <aside class="viewer-info">
+      <div id="viewer-meta" class="viewer-meta"></div>
+      <div id="viewer-text" class="viewer-text"></div>
+    </aside>
+  </div>
+</div>
+
+<div id="boot-error" class="boot-error" hidden></div>
+
+<script type="module" src="js/hall.js"></script>
+</body>
+</html>
