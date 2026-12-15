@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>LuDao 文学社 · 三维展厅</title>
 <meta name="theme-color" content="#0d0b09">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d0b09'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23c8102e' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23c8102e'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -39,7 +40,7 @@
     <div class="intro-kicker">LUDAO LITERATURE SOCIETY<span> · </span>文字与影像</div>
     <h1 class="intro-title">LuDao 三维展厅</h1>
     <div class="intro-rule"></div>
-    <p class="intro-lead">入口是 Philia 的「缺席与在场」和《我们的摄影展》，沿走廊往里，是每个发布者自己的展厅，尽头是论坛。每个人发的东西会自己出现在这里。</p>
+    <p class="intro-lead">入口是 Philia 的「缺席与在场」和《我们的摄影展》，沿走廊往里，是每个发布者自己的展厅，尽头是论坛。每个人发的东西会自己出现在这里。发布过作品的作者，还可以在个人中心点「自主策展」，自己布置展厅。</p>
     <div class="intro-actions">
       <button id="enter-btn" class="enter-btn" disabled>进入展厅</button>
     </div>
@@ -79,6 +80,26 @@
     </aside>
   </div>
 </div>
+
+<div id="curate-ui" hidden>
+  <div class="cu-top">
+    <a id="cu-back" class="cu-back" href="../#/me">← 个人中心</a>
+    <div id="cu-title" class="cu-title">自主策展</div>
+    <button id="cu-save" class="cu-save" type="button">保存</button>
+  </div>
+  <div id="cu-status" class="cu-status"></div>
+  <div id="cu-chips" class="cu-chips" hidden></div>
+  <div id="cu-panel" class="cu-panel">
+    <div class="cu-tools">
+      <button id="cu-add-board" class="cu-btn" type="button">＋ 展板</button>
+      <button id="cu-add-line" class="cu-btn" type="button">＋ 红线</button>
+      <button id="cu-frame" class="cu-btn" type="button">回到全景</button>
+      <button id="cu-reset" class="cu-btn danger" type="button">恢复默认</button>
+    </div>
+    <div id="cu-inspector" class="cu-inspector" hidden></div>
+  </div>
+</div>
+<div id="curate-loading" class="cu-loading" hidden></div>
 
 <div id="boot-error" class="boot-error" hidden></div>
 
