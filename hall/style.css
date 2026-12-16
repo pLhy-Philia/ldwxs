@@ -296,3 +296,32 @@ body { background: #e9e7e2; color: #151515; }
 @media (max-height: 640px) { #cu-draw-canvas { width: min(100%, 68vh); } }
 @media (max-width: 600px) { #cu-draw-canvas { width: 100%; } }
 .cu-btn.danger { color: #a8221a; }
+
+/* ================= 策展：撤销/重做、俯视与飞行 ================= */
+.cu-icon { flex: none; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid rgba(0, 0, 0, .14); border-radius: 50%; background: rgba(255, 255, 255, .68); color: #151515; font-size: 18px; line-height: 1; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.cu-icon:hover { border-color: rgba(0, 0, 0, .32); background: #fff; }
+.cu-icon:disabled { opacity: .32; cursor: default; }
+.cu-icon:disabled:hover { border-color: rgba(0, 0, 0, .14); background: rgba(255, 255, 255, .68); }
+.cu-view { background: #151515; border-color: #151515; color: #fff; font-weight: 600; }
+.cu-view:hover { background: #2a2a2a; border-color: #2a2a2a; }
+.cu-view:disabled { opacity: .5; }
+.cu-fly-ui { position: fixed; inset: 0; z-index: 24; pointer-events: none; }
+.cu-fly-joy { position: absolute; left: 20px; top: max(120px, 27vh); width: 104px; height: 104px; border-radius: 50%; background: rgba(255, 255, 255, .34); border: 1px solid rgba(0, 0, 0, .14); touch-action: none; pointer-events: auto; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.cu-fly-ring { position: absolute; inset: 16px; border-radius: 50%; border: 1px dashed rgba(0, 0, 0, .16); pointer-events: none; }
+.cu-fly-knob { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: rgba(255, 255, 255, .78); border: 1px solid rgba(0, 0, 0, .22); box-shadow: 0 6px 18px rgba(0, 0, 0, .14); transition: transform .05s linear; pointer-events: none; }
+.cu-fly-alt { position: absolute; right: 20px; top: max(120px, 27vh); display: flex; flex-direction: column; gap: 10px; pointer-events: auto; }
+.cu-fly-btn { width: 56px; height: 56px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .16); background: rgba(255, 255, 255, .68); color: #151515; font-size: 13px; letter-spacing: .08em; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 6px 18px rgba(0, 0, 0, .08); }
+.cu-fly-btn:active { transform: scale(.96); background: #fff; }
+@media (hover: hover) and (pointer: fine) {
+  .cu-fly-ui { display: none !important; }
+}
+@media (max-width: 700px) {
+  .cu-inspector { max-height: 38vh; }
+  .cu-icon { width: 32px; height: 32px; font-size: 16px; }
+  .cu-top { gap: 8px; padding-left: 10px; padding-right: 10px; }
+  .cu-save { padding: 8px 14px; }
+}
+@media (max-height: 700px) {
+  .cu-fly-joy, .cu-fly-alt { top: 23vh; }
+  .cu-inspector { max-height: 33vh; }
+}
