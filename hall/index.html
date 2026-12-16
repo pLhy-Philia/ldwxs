@@ -6,7 +6,7 @@
 <title>LuDao 文学社 · 三维展厅</title>
 <meta name="theme-color" content="#e9e7e2">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d0b09'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23c8102e' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23c8102e'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=20261215f">
+<link rel="stylesheet" href="style.css?v=20261216a">
 </head>
 <body>
 <canvas id="scene" aria-label="三维展厅"></canvas>
@@ -53,7 +53,7 @@
     <div class="intro-actions">
       <button id="enter-btn" class="enter-btn" disabled>进入展厅</button>
     </div>
-    <div class="intro-hint">拖动环视 · 摇杆 / WASD 行走 · Shift 或右上疾跑键加速 · 空格 / 跳跃键跳跃 · 点击画面可放大细读</div>
+    <div class="intro-hint">拖动环视 · 摇杆 / WASD 行走 · 空格或跳跃键跳跃 · 右上疾跑键加速 · 点击画面可放大细读</div>
     <div class="intro-load"><span id="load-state">正在布置展厅…</span><span class="intro-bar"><i id="load-bar"></i></span></div>
     <div class="intro-foot">内容来自 <a href="https://plhy-philia.github.io/ldwxs/v2/">LuDao文学社 · 文字与影像</a></div>
   </div>
@@ -109,17 +109,67 @@
   <div id="cu-panel" class="cu-panel">
     <div class="cu-tools">
       <button id="cu-add-board" class="cu-btn" type="button">＋ 展板</button>
-      <button id="cu-add-line" class="cu-btn" type="button">＋ 红线</button>
+      <button id="cu-add-line" class="cu-btn" type="button">＋ 线条</button>
+      <button id="cu-add-doodle" class="cu-btn" type="button">＋ 涂鸦</button>
+      <button id="cu-add-textbox" class="cu-btn" type="button">＋ 文字框</button>
+      <button id="cu-add-floor" class="cu-btn" type="button">＋ 地面物件</button>
+      <button id="cu-settings" class="cu-btn" type="button">展厅设置</button>
       <button id="cu-frame" class="cu-btn" type="button">回到全景</button>
       <button id="cu-reset" class="cu-btn danger" type="button">恢复默认</button>
     </div>
     <div id="cu-inspector" class="cu-inspector" hidden></div>
   </div>
 </div>
+<div id="cu-draw-modal" class="cu-modal" hidden>
+  <div class="cu-modal-card">
+    <div class="cu-modal-head">
+      <h3>涂鸦画板</h3>
+      <button id="cu-draw-x" class="cu-modal-x" type="button" aria-label="关闭">×</button>
+    </div>
+    <canvas id="cu-draw-canvas" width="1024" height="768"></canvas>
+    <div class="cu-modal-row">
+      <div id="cu-draw-swatches" class="cu-swatches"></div>
+      <label class="cu-color">自选 <input type="color" id="cu-draw-color" value="#c8102e"></label>
+      <label class="cu-range-inline">粗细 <input type="range" id="cu-draw-size" min="2" max="40" value="10"></label>
+      <label class="cu-check"><input type="checkbox" id="cu-draw-eraser"> 橡皮</label>
+    </div>
+    <div class="cu-modal-row end">
+      <button id="cu-draw-clear" class="cu-btn" type="button">清空</button>
+      <button id="cu-draw-undo" class="cu-btn" type="button">撤销</button>
+      <span class="cu-spacer"></span>
+      <button id="cu-draw-cancel" class="cu-btn" type="button">取消</button>
+      <button id="cu-draw-save" class="cu-btn primary" type="button">保存</button>
+    </div>
+  </div>
+</div>
+<div id="cu-text-modal" class="cu-modal" hidden>
+  <div class="cu-modal-card">
+    <div class="cu-modal-head">
+      <h3>文字框</h3>
+      <button id="cu-text-x" class="cu-modal-x" type="button" aria-label="关闭">×</button>
+    </div>
+    <textarea id="cu-text-input" rows="5" placeholder="写点什么…"></textarea>
+    <div class="cu-modal-row">
+      <label class="cu-color">字色 <input type="color" id="cu-text-color" value="#141414"></label>
+      <label class="cu-color">底色 <input type="color" id="cu-text-bg" value="#fbfaf7"></label>
+      <label>字形
+        <select id="cu-text-font"><option value="serif">衬线 / 宋体</option><option value="sans">无衬线 / 黑体</option></select>
+      </label>
+      <label>对齐
+        <select id="cu-text-align"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select>
+      </label>
+    </div>
+    <div class="cu-modal-row end">
+      <span class="cu-spacer"></span>
+      <button id="cu-text-cancel" class="cu-btn" type="button">取消</button>
+      <button id="cu-text-save" class="cu-btn primary" type="button">保存</button>
+    </div>
+  </div>
+</div>
 <div id="curate-loading" class="cu-loading" hidden></div>
 
 <div id="boot-error" class="boot-error" hidden></div>
 
-<script type="module" src="js/hall.js?v=20261215f"></script>
+<script type="module" src="js/hall.js?v=20261216a"></script>
 </body>
 </html>

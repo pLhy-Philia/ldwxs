@@ -260,3 +260,39 @@ body { background: #e9e7e2; color: #151515; }
 
 .intro-kicker { letter-spacing: .18em; }
 @media (max-width: 520px) { .brand { font-size: 13px; padding: 7px 12px; } .intro-kicker { letter-spacing: .12em; font-size: 10px; } }
+
+/* 策展画板 / 文字框 / 地面物件的弹窗 */
+.cu-modal { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(230, 227, 221, .78); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.cu-modal-card { width: min(860px, 100%); max-height: 92vh; overflow-y: auto; padding: 14px; border: 1px solid rgba(0,0,0,.12); border-radius: 18px; background: #fffdf9; box-shadow: 0 30px 80px rgba(0,0,0,.22); color: #151515; }
+.cu-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.cu-modal-head h3 { margin: 0; font-family: var(--serif); font-size: 18px; font-weight: 600; letter-spacing: .04em; }
+.cu-modal-x { width: 34px; height: 34px; border: 1px solid rgba(0,0,0,.14); border-radius: 50%; background: #fff; color: #222; font-size: 20px; line-height: 1; }
+#cu-draw-canvas { display: block; width: min(100%, 77.33vh); max-width: 100%; height: auto; margin: 0 auto; background: #fbfaf7; border: 1px solid rgba(0,0,0,.12); border-radius: 8px; touch-action: none; cursor: crosshair; }
+.cu-modal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; font-size: 12px; color: rgba(0,0,0,.6); }
+.cu-modal-row.end { justify-content: flex-end; }
+.cu-modal-row label { display: inline-flex; align-items: center; gap: 6px; }
+.cu-color input[type=color] { width: 34px; height: 30px; padding: 2px; border: 1px solid rgba(0,0,0,.18); border-radius: 6px; background: #fff; }
+.cu-range-inline input[type=range] { width: 120px; accent-color: var(--red); }
+.cu-check { user-select: none; }
+.cu-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.cu-swatch { width: 24px; height: 24px; padding: 0; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.2); }
+.cu-swatch.on { box-shadow: 0 0 0 2px #111; }
+.cu-spacer { flex: 1; }
+.cu-btn.primary { background: #151515; border-color: #151515; color: #fff; }
+.cu-btn.danger { color: #b3261e; }
+#cu-text-input { width: 100%; min-height: 140px; resize: vertical; padding: 12px; border: 1px solid rgba(0,0,0,.16); border-radius: 10px; background: #fff; color: #151515; font-family: "Songti SC", "Gallery Serif", serif; font-size: 16px; line-height: 1.7; }
+#cu-text-font, #cu-text-align { padding: 6px 8px; border: 1px solid rgba(0,0,0,.16); border-radius: 8px; background: #fff; color: #151515; font-size: 12px; }
+.cu-modal .cu-btn { background: rgba(0,0,0,.06); color: #151515; border-color: rgba(0,0,0,.15); }
+.cu-modal .cu-btn.primary { background: #151515; color: #fff; }
+@media (max-width: 600px) {
+  .cu-modal { padding: 10px; }
+  .cu-modal-card { padding: 11px; border-radius: 14px; }
+  .cu-modal-row { gap: 8px 10px; }
+  .cu-range-inline input[type=range] { width: 92px; }
+}
+
+.cu-btn.on { background: #151515; border-color: #151515; color: #fff; }
+
+@media (max-height: 640px) { #cu-draw-canvas { width: min(100%, 68vh); } }
+@media (max-width: 600px) { #cu-draw-canvas { width: 100%; } }
+.cu-btn.danger { color: #a8221a; }

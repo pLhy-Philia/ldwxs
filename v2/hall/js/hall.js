@@ -499,6 +499,202 @@ function makeSocialTexture(work, comments, likeCount, liked, commentLikeStats) {
   return tuneTexture(new THREE.CanvasTexture(c), 16);
 }
 
+
+/* ================= 自主策展：涂鸦 / 文字框 / 地面物件 ================= */
+function canvasTextLines(ctx, text, maxW) {
+  const lines = [];
+  for (const para of String(text || '').replace(/\r/g, '').split('\n')) {
+    if (!para) { lines.push(''); continue; }
+    let line = '';
+    for (const ch of para) {
+      if (line && ctx.measureText(line + ch).width > maxW) { lines.push(line); line = ch; }
+      else line += ch;
+    }
+    if (line) lines.push(line);
+  }
+  return lines;
+}
+function makeCanvasTexture(c, aniso = 8) {
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return tuneTexture(t, aniso);
+}
+function makeTextPanelTexture(o) {
+  const aspect = Math.max(0.2, (Number(o.w) || 2.2) / Math.max(0.2, Number(o.h) || 1.3));
+  let cw = 1024, ch = Math.round(1024 / aspect);
+  if (ch > 1024) { ch = 1024; cw = Math.round(1024 * aspect); }
+  cw = Math.max(160, cw); ch = Math.max(120, ch);
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = o.bg || '#fbfaf7'; ctx.fillRect(0, 0, cw, ch);
+  const pad = Math.max(24, Math.min(cw, ch) * 0.09);
+  ctx.strokeStyle = 'rgba(0,0,0,.13)'; ctx.lineWidth = Math.max(2, Math.min(cw, ch) * 0.004);
+  ctx.strokeRect(1.5, 1.5, cw - 3, ch - 3);
+  const text = String(o.text || '').trim();
+  const family = o.font === 'sans' ? '"Noto Sans SC", "PingFang SC", sans-serif' : '"Gallery Serif", "Songti SC", "Noto Serif SC", serif';
+  const weight = o.font === 'sans' ? '500' : '500';
+  let chosen = null;
+  if (text) {
+    for (let size = Math.round(Math.min(cw, ch) * 0.2); size >= 14; size -= 2) {
+      ctx.font = `${weight} ${size}px ${family}`;
+      const lh = Math.round(size * 1.48);
+      const lines = canvasTextLines(ctx, text, cw - pad * 2);
+      if (lines.length * lh <= ch - pad * 2) { chosen = { size, lh, lines }; break; }
+    }
+  }
+  if (text) {
+    if (!chosen) {
+      const size = 14;
+      ctx.font = `${weight} ${size}px ${family}`;
+      chosen = { size, lh: Math.round(size * 1.48), lines: canvasTextLines(ctx, text, cw - pad * 2) };
+    }
+    ctx.fillStyle = o.color || '#141414';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = o.align || 'left';
+    const x = ctx.textAlign === 'center' ? cw / 2 : ctx.textAlign === 'right' ? cw - pad : pad;
+    const maxLines = Math.max(1, Math.floor((ch - pad * 2) / chosen.lh));
+    const lines = chosen.lines.slice(0, maxLines);
+    if (chosen.lines.length > maxLines && lines.length) {
+      lines[lines.length - 1] = lines[lines.length - 1].replace(/.$/, '…');
+    }
+    lines.forEach((ln, i) => ctx.fillText(ln, x, pad + i * chosen.lh));
+  } else {
+    ctx.fillStyle = 'rgba(0,0,0,.28)';
+    ctx.font = `500 ${Math.round(Math.min(cw, ch) * 0.09)}px ${family}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('写点什么…', cw / 2, ch / 2);
+  }
+  return makeCanvasTexture(c, 8);
+}
+function makeDoodlePlaceholderTexture() {
+  const c = document.createElement('canvas'); c.width = 768; c.height = 576;
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#fbfaf7'; ctx.fillRect(0, 0, 768, 576);
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.font = '500 40px "Noto Sans SC", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('涂鸦', 384, 288);
+  return makeCanvasTexture(c, 8);
+}
+function makeDecoTexture(o) {
+  if (o.type === 'textbox') return makeTextPanelTexture(o);
+  if (o.type === 'doodle') {
+    if (!o.data) return makeDoodlePlaceholderTexture();
+    const tex = new THREE.TextureLoader().load(o.data);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(ANISO, maxAniso);
+    return tex;
+  }
+  return null;
+}
+function makeRugTexture(color) {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = color; ctx.fillRect(0, 0, 256, 256);
+  let seed = 9371;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let i = 0; i < 64; i++) {
+    ctx.strokeStyle = rnd() < 0.5 ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.05)';
+    ctx.lineWidth = 1;
+    const y = rnd() * 256;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.lineWidth = 6; ctx.strokeRect(9, 9, 238, 238);
+  ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 2; ctx.strokeRect(20, 20, 216, 216);
+  return makeCanvasTexture(c, 4);
+}
+function colorMat(color, opts = {}) {
+  return new THREE.MeshBasicMaterial({ color: new THREE.Color(color), side: THREE.DoubleSide, ...opts });
+}
+function decoBounds(o) {
+  const t = o.type;
+  if (t === 'doodle' || t === 'textbox') return { w: o.w, y0: 0.02, y1: 0.06 + o.h, d: 0.16 };
+  if (t === 'floorArrow') return { w: o.len, y0: 0.02, y1: 0.08, d: o.width };
+  if (t === 'floorRing') return { w: o.radius * 2, y0: 0.02, y1: 0.08, d: o.radius * 2 };
+  if (t === 'floorRect') return { w: o.w, y0: 0.02, y1: 0.08, d: o.d };
+  if (t === 'floorLight') return { w: o.len, y0: 0.02, y1: 0.08, d: o.width * 2.4 };
+  if (t === 'plinth') return { w: o.w, y0: 0, y1: o.h, d: o.d };
+  if (t === 'bench') return { w: o.w, y0: 0, y1: o.h, d: o.d };
+  return null;
+}
+function makeDecoObject(o) {
+  const g = new THREE.Group();
+  g.position.set(o.x || 0, 0, o.z || 0);
+  g.rotation.y = o.rot || 0;
+  const picks = [];
+  const addPick = (mesh) => { picks.push(mesh); return mesh; };
+  if (o.type === 'doodle' || o.type === 'textbox') {
+    const tex = makeDecoTexture(o);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide, transparent: false });
+    const h = o.h, w = o.w, cy = h / 2 + 0.06;
+    const core = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, h + 0.08, 0.08), BOARD_FRAME_MAT);
+    core.position.y = cy; g.add(core);
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    front.position.set(0, cy, 0.041); front.scale.set(w, h, 1); addPick(front); g.add(front);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    back.position.set(0, cy, -0.041); back.rotation.y = Math.PI; back.scale.set(w, h, 1); addPick(back); g.add(back);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(w + 0.26, 0.035, 0.32), BOARD_FRAME_MAT);
+    foot.position.y = 0.018; g.add(foot);
+    g.userData.decoPanel = { front, back, mat, core };
+    return { group: g, picks };
+  }
+  if (o.type === 'floorArrow') {
+    const shape = new THREE.Shape();
+    const head = 0.5, tail = 0.16, bodyY = 0.18;
+    shape.moveTo(-0.5, -bodyY); shape.lineTo(0.12, -bodyY); shape.lineTo(0.12, -0.5); shape.lineTo(0.5, 0); shape.lineTo(0.12, 0.5); shape.lineTo(0.12, bodyY); shape.lineTo(-0.5, bodyY); shape.closePath();
+    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), colorMat(o.color));
+    mesh.rotation.x = -Math.PI / 2; mesh.scale.set(o.len, o.width, 1); mesh.position.y = 0.023;
+    addPick(mesh); g.add(mesh);
+    return { group: g, picks };
+  }
+  if (o.type === 'floorRing') {
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.01, o.radius - o.width / 2), o.radius + o.width / 2, 64), colorMat(o.color, { transparent: true, opacity: 0.95 }));
+    mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.023;
+    addPick(mesh); g.add(mesh);
+    return { group: g, picks };
+  }
+  if (o.type === 'floorRect') {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.w, o.d), new THREE.MeshBasicMaterial({ map: makeRugTexture(o.color), side: THREE.DoubleSide }));
+    mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.022;
+    addPick(mesh); g.add(mesh);
+    return { group: g, picks };
+  }
+  if (o.type === 'floorLight') {
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(o.len * 1.05, o.width * 3.0), new THREE.MeshBasicMaterial({ color: new THREE.Color(o.color), transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }));
+    halo.rotation.x = -Math.PI / 2; halo.position.y = 0.022; g.add(halo);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.len, o.width), colorMat(o.color, { transparent: true, opacity: 0.95 }));
+    mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.027;
+    addPick(mesh); g.add(mesh);
+    return { group: g, picks };
+  }
+  if (o.type === 'plinth') {
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(o.color), roughness: 0.72, metalness: 0.03 });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(o.w, o.h, o.d), mat);
+    mesh.position.y = o.h / 2; addPick(mesh); g.add(mesh);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.05, o.w + 0.02), 0.025, Math.max(0.05, o.d + 0.02)), new THREE.MeshStandardMaterial({ color: 0xe7e3da, roughness: 0.45 }));
+    top.position.y = o.h + 0.012; g.add(top);
+    return { group: g, picks };
+  }
+  if (o.type === 'bench') {
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(o.color), roughness: 0.55, metalness: 0.02 });
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(o.w, 0.07, o.d), mat);
+    seat.position.y = o.h; addPick(seat); g.add(seat);
+    for (const sx of [-(o.w / 2 - Math.min(0.16, o.w * 0.18)), (o.w / 2 - Math.min(0.16, o.w * 0.18))]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, o.h, o.d * 0.85), mat);
+      leg.position.set(sx, o.h / 2, 0); g.add(leg);
+    }
+    return { group: g, picks };
+  }
+  return { group: g, picks };
+}
+function addDecoOutline(g, o) {
+  const b = decoBounds(o); if (!b) return null;
+  const outline = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(b.w + 0.08, b.y1 - b.y0, b.d + 0.08)),
+    new THREE.LineBasicMaterial({ color: 0xffc26b, transparent: true, opacity: 0.95, depthTest: false })
+  );
+  outline.position.y = (b.y0 + b.y1) / 2; outline.visible = false; outline.renderOrder = 10;
+  g.add(outline);
+  return outline;
+}
+
 /* 大厅横幅 */
 function makeBannerTexture(title, sub, w = 1024, h = 256) {
   const K = 1.5;
@@ -538,11 +734,42 @@ const TEXT_BOX_ASPECT = 1.0;
 const POST_ASPECT = 0.85;
 const UNIT_LIMIT_H = 4.7;
 const UNIT_LIMIT_D = 2.4;
-const SOLO_MIN = 3;          // 作品少于这个数的作者，作品并入群展，不单开一个厅
+const HALL_ATTACH_MIN = 3;  // 独立展厅门票：作品附件单位（图片数 + 文字单位）至少 3
+const HALL_MIN_WIDTH = 18;   // 作者可选的展厅最小宽度
+const HALL_MAX_WIDTH = 36;   // 全局宽度上限，实际还要由附件量决定
+const HALL_MIN_LENGTH = 18;  // 自动排布的最短长度
 const BODY_INLINE_MAX = 72;  // 短正文印在标题牌上；超过这个长度才单独挂一块文字牌
 
 const workBody = (w) => String((w && w.body) || '').trim();
 const bodyIsLong = (w) => workBody(w).length > BODY_INLINE_MAX;
+
+/* 展厅资格与上限：用作品附件量衡量（图片 1 张 = 1；每 200 个正文汉字算 1 个文字单位） */
+function workTextUnits(work) {
+  const t = workBody(work);
+  return t ? Math.max(1, Math.ceil(t.length / 200)) : 0;
+}
+function authorAttachmentInfo(works, data) {
+  let images = 0, textWorks = 0, textChars = 0, textUnits = 0;
+  for (const w of works) {
+    images += imagesForWork(w, data).length;
+    const t = workBody(w);
+    if (t) { textWorks += 1; textChars += t.length; textUnits += workTextUnits(w); }
+  }
+  return { images, textWorks, textChars, textUnits, score: images + textUnits };
+}
+function authorHallAllowance(works, data) {
+  const info = authorAttachmentInfo(works, data);
+  const maxWidth = clamp(22 + Math.ceil(Math.sqrt(info.score) * 1.4), 24, HALL_MAX_WIDTH);
+  const extraLength = clamp(4 + Math.floor(info.score / 2), 4, 30);
+  return {
+    ...info,
+    minWidth: HALL_MIN_WIDTH,
+    defaultWidth: ROOM_LZ,
+    maxWidth,
+    extraLength,
+    eligible: info.score >= HALL_ATTACH_MIN,
+  };
+}
 
 function rowItemWidth(ri, kind) {
   const h = UNIT_ROWS[ri].h;
@@ -672,23 +899,23 @@ function defaultUnitForWork(work, data) {
   };
 }
 
-function boardPositions(nb) {
-  // 只用两块展板，放在中央通道两侧：入口正对中间通道，不挡视线
-  if (nb >= 2) return [-6, 6];
+function boardPositions(nb, lz = ROOM_LZ) {
+  // 只用两块展板，放在中央通道两侧；宽度变化时跟着挪
+  if (nb >= 2) return [-lz / 4, lz / 4];
   return [];
 }
 function boardLengthFor(D) { return Math.max(8, D - 8); }
 
 /* 房间可挂画的“面”：四面墙 + 展板两面 */
-function makeSurfaces(nb, D, objects) {
-  const LZ = ROOM_LZ;
+function makeSurfaces(nb, D, objects, lz = ROOM_LZ) {
+  const LZ = lz;
   const surfaces = [];
   // 正对门的远墙最先放作品，进门就有东西看
   surfaces.push({ kind: 'wall', len: LZ, ox: -D / 2 + 0.06, oz: LZ / 2, dx: 0, dz: -1, nx: 1, nz: 0, rot: Math.PI / 2 });
   surfaces.push({ kind: 'wall', len: D, ox: -D / 2, oz: -LZ / 2 + 0.06, dx: 1, dz: 0, nx: 0, nz: 1, rot: 0 });
   surfaces.push({ kind: 'wall', len: D, ox: D / 2, oz: LZ / 2 - 0.06, dx: -1, dz: 0, nx: 0, nz: -1, rot: Math.PI });
   if (nb > 0) {
-    const p = boardPositions(nb);
+    const p = boardPositions(nb, LZ);
     const boardLen = boardLengthFor(D);
     p.forEach((bz, i) => {
       const board = { id: 'b' + i, type: 'board', x: 0, z: bz, rot: 0, w: boardLen, h: WALL_H };
@@ -702,25 +929,26 @@ function makeSurfaces(nb, D, objects) {
 }
 
 /* 自动把作品单元排进房间；房间长度随作品增多而变长，展板间距固定留宽 */
-function packIntoRoom(units) {
-  const LZ = ROOM_LZ;
+function packIntoRoom(units, opts = {}) {
+  const LZ = clamp(numOr(opts.lz, ROOM_LZ), HALL_MIN_WIDTH, HALL_MAX_WIDTH);
   const gap = 1.4;       // 每个作品单元之间留 1.4m，避免相邻作品混在一起
   const edge = 0.6;      // 墙面两端也留白
   const need = units.reduce((s, u) => s + u.width + gap, edge * 2);
   const capacityFor = (nb, D) => 2 * D + LZ + nb * 2 * (nb > 0 ? boardLengthFor(D) : 0);
+  const minD = Math.max(18, Math.ceil(numOr(opts.minLength, 18) / 2) * 2);
   let best = null;
   for (const nb of [0, 2]) {
-    for (let D = 18; D <= 500; D += 2) {
+    for (let D = minD; D <= 500; D += 2) {
       if (capacityFor(nb, D) >= need * 1.08) {
         if (!best || D < best.D || (D === best.D && nb < best.nb)) best = { D, nb };
         break;
       }
     }
   }
-  if (!best) best = { D: 500, nb: 2 };
+  if (!best) best = { D: Math.max(500, minD), nb: 2 };
   for (let attempt = 0; attempt < 60; attempt++) {
     const objects = [];
-    const surfaces = makeSurfaces(best.nb, best.D, objects);
+    const surfaces = makeSurfaces(best.nb, best.D, objects, LZ);
     const used = surfaces.map(() => edge);
     const placed = [];
     let ok = true;
@@ -746,8 +974,20 @@ function packIntoRoom(units) {
   return { v: 1, lx: best.D, lz: LZ, units, objects: [] };
 }
 
-function buildDefaultAuthorLayout(works, data) {
-  return packIntoRoom(works.map((w) => defaultUnitForWork(w, data)));
+function buildDefaultAuthorLayout(works, data, opts = {}) {
+  return packIntoRoom(works.map((w) => defaultUnitForWork(w, data)), opts);
+}
+
+/* 读取用户选择的尺寸（saved.lx / saved.lz），同时保证内容和附件上限 */
+function hallSizePlan(works, data, allowance, saved) {
+  const width = clamp(numOr(saved && saved.lz, allowance.defaultWidth), allowance.minWidth, allowance.maxWidth);
+  const base = buildDefaultAuthorLayout(works, data, { lz: width });
+  const maxLength = base.lx + allowance.extraLength;
+  const minLength = saved && Number.isFinite(Number(saved.lx))
+    ? clamp(Number(saved.lx), base.lx, maxLength)
+    : base.lx;
+  const def = buildDefaultAuthorLayout(works, data, { lz: width, minLength });
+  return { def, width, minLength, maxLength };
 }
 
 /* 《我们的摄影展》：恢复最初 HTML 版本的布置——左右两面墙各一长排，01→29 在左、30→58 在右，
@@ -807,20 +1047,56 @@ function buildExhibitionLayout(data) {
   return { v: 1, lx: r3(L), lz: EX_LZ, units, objects: [] };
 }
 
+const DECO_TYPES = ['doodle', 'textbox', 'floorArrow', 'floorRing', 'floorRect', 'floorLight', 'plinth', 'bench'];
+const DECO_LABELS = { doodle: '涂鸦', textbox: '文字框', floorArrow: '箭头', floorRing: '圆环', floorRect: '色块', floorLight: '灯带', plinth: '展台', bench: '长凳' };
+function isDecoType(type) { return DECO_TYPES.includes(type); }
+function normalizeColor(v, fallback) {
+  try { const c = new THREE.Color(String(v || '')); return '#' + c.getHexString(); } catch (_) { return fallback; }
+}
 function normalizeObject(o) {
   if (!o || typeof o !== 'object') return null;
+  const base = { id: String(o.id || uid(o.type === 'board' ? 'b' : (o.type || 'o')[0])), type: o.type, x: numOr(o.x, 0), z: numOr(o.z, 0), rot: numOr(o.rot, 0) };
   if (o.type === 'board') {
-    return { id: String(o.id || uid('b')), type: 'board', x: numOr(o.x, 0), z: numOr(o.z, 0), rot: numOr(o.rot, 0), w: clamp(numOr(o.w, 6), 1.5, 90), h: clamp(numOr(o.h, WALL_H), 2, WALL_H) };
+    return { ...base, type: 'board', w: clamp(numOr(o.w, 6), 1.5, 90), h: clamp(numOr(o.h, WALL_H), 2, WALL_H) };
   }
   if (o.type === 'redline') {
-    return { id: String(o.id || uid('l')), type: 'redline', x: numOr(o.x, 0), z: numOr(o.z, 0), rot: numOr(o.rot, 0), len: clamp(numOr(o.len, 8), 2, 120), wave: clamp(numOr(o.wave, 0.4), 0, 1.8), seed: numOr(o.seed, 0) };
+    return { ...base, type: 'redline', len: clamp(numOr(o.len, 8), 2, 120), wave: clamp(numOr(o.wave, 0.4), 0, 1.8), seed: numOr(o.seed, 0),
+      color: normalizeColor(o.color, '#c8102e'), thick: clamp(numOr(o.thick, 0.02), 0.008, 0.09), glow: clamp(numOr(o.glow, 0.55), 0, 1.6) };
+  }
+  if (o.type === 'doodle') {
+    const data = typeof o.data === 'string' && /^data:image\//.test(o.data) && o.data.length < 6000000 ? o.data : '';
+    return { ...base, type: 'doodle', w: clamp(numOr(o.w, 2.0), 0.6, 4.0), h: clamp(numOr(o.h, 1.5), 0.5, 4.0), data, bg: normalizeColor(o.bg, '#fbfaf7') };
+  }
+  if (o.type === 'textbox') {
+    return { ...base, type: 'textbox', w: clamp(numOr(o.w, 2.2), 0.6, 5.0), h: clamp(numOr(o.h, 1.3), 0.5, 4.0),
+      text: String(o.text || '').slice(0, 2000), color: normalizeColor(o.color, '#141414'), bg: normalizeColor(o.bg, '#fbfaf7'),
+      align: ['left', 'center', 'right'].includes(o.align) ? o.align : 'left', font: o.font === 'sans' ? 'sans' : 'serif' };
+  }
+  if (o.type === 'floorArrow') {
+    return { ...base, type: 'floorArrow', len: clamp(numOr(o.len, 2.4), 0.4, 6), width: clamp(numOr(o.width, 1.0), 0.15, 2.5), color: normalizeColor(o.color, '#c8102e') };
+  }
+  if (o.type === 'floorRing') {
+    return { ...base, type: 'floorRing', radius: clamp(numOr(o.radius, 0.8), 0.12, 3.5), width: clamp(numOr(o.width, 0.14), 0.02, 1.2), color: normalizeColor(o.color, '#1a1a1a') };
+  }
+  if (o.type === 'floorRect') {
+    return { ...base, type: 'floorRect', w: clamp(numOr(o.w, 3), 0.5, 12), d: clamp(numOr(o.d, 2), 0.5, 12), color: normalizeColor(o.color, '#d9c7a5') };
+  }
+  if (o.type === 'floorLight') {
+    return { ...base, type: 'floorLight', len: clamp(numOr(o.len, 3), 0.4, 10), width: clamp(numOr(o.width, 0.12), 0.03, 0.6), color: normalizeColor(o.color, '#ffd894') };
+  }
+  if (o.type === 'plinth') {
+    return { ...base, type: 'plinth', w: clamp(numOr(o.w, 0.8), 0.25, 3), d: clamp(numOr(o.d, 0.8), 0.25, 3), h: clamp(numOr(o.h, 0.9), 0.2, 1.8), color: normalizeColor(o.color, '#f2f0ea') };
+  }
+  if (o.type === 'bench') {
+    return { ...base, type: 'bench', w: clamp(numOr(o.w, 2.4), 0.6, 5), d: clamp(numOr(o.d, 0.52), 0.3, 1.1), h: clamp(numOr(o.h, 0.45), 0.25, 0.8), color: normalizeColor(o.color, '#b29a7d') };
   }
   return null;
 }
 
 /* 用户曾经策展过：保留他们的摆放；新发布的作品自动补进去，老作品里的新图也会补上 */
-function resolveSavedLayout(saved, works, data) {
-  const def = buildDefaultAuthorLayout(works, data);
+function resolveSavedLayout(saved, works, data, allowance = authorHallAllowance(works, data)) {
+  const sizePlan = hallSizePlan(works, data, allowance, saved);
+  const def = sizePlan.def;
   if (!saved || !Array.isArray(saved.units)) return def;
   const savedByWork = {};
   saved.units.forEach((u) => { if (u && u.workId != null) savedByWork[u.workId] = u; });
@@ -874,8 +1150,9 @@ function resolveSavedLayout(saved, works, data) {
   objects.forEach((o) => { while (seenIds.has(o.id)) o.id = uid(o.type[0]); seenIds.add(o.id); });
   return {
     v: 1,
-    lx: Math.max(def.lx, numOr(saved.lx, 0)),
-    lz: Math.max(def.lz, numOr(saved.lz, 0)),
+    lx: def.lx,
+    lz: sizePlan.width,
+    style: normalizeStyle(saved.style),
     units,
     objects,
   };
@@ -929,6 +1206,37 @@ const BOARD_MAT = new THREE.MeshStandardMaterial({ map: BOARD_TEX, roughness: 0.
 const BOARD_FRAME_MAT = new THREE.MeshStandardMaterial({ color: 0x1d1d1d, roughness: 0.62, metalness: 0.18 });
 const BASE_MAT = new THREE.MeshStandardMaterial({ color: 0x202020, roughness: 0.7, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 [WALL_MAT, FLOOR_MAT, CEIL_MAT, BOARD_MAT, BOARD_FRAME_MAT, BASE_MAT].forEach((m) => { m.userData.shared = true; });
+
+/* 作者厅可选风格：只换墙、地、天花、踢脚线和灯带的颜色 */
+const HALL_STYLES = {
+  white: { label: '白色当代', wall: '#eae9e4', floor: '#9e9b95', ceil: 0xeeede9, base: 0x202020, light: 0xffffff, tile: true, rough: 0.58 },
+  warm: { label: '暖砂', wall: '#e4d6c2', floor: '#8e6f51', ceil: 0xebe1d0, base: 0x33261b, light: 0xfff2dc, tile: true, rough: 0.6 },
+  concrete: { label: '水泥', wall: '#c8c8c3', floor: '#72736f', ceil: 0xc4c4bf, base: 0x131313, light: 0xf0f5ff, tile: true, rough: 0.52 },
+  night: { label: '夜色', wall: '#2c2e34', floor: '#15161a', ceil: 0x1c1d22, base: 0x050506, light: 0xffe0a6, tile: false, rough: 0.4 },
+};
+const HALL_STYLE_IDS = Object.keys(HALL_STYLES);
+function normalizeStyle(style) { return Object.prototype.hasOwnProperty.call(HALL_STYLES, style) ? style : 'white'; }
+const styleMatsCache = {};
+function getHallStyleMats(style) {
+  const id = normalizeStyle(style);
+  if (id === 'white') return { wall: WALL_MAT, floor: FLOOR_MAT, ceil: CEIL_MAT, base: BASE_MAT, light: LIGHT_MAT };
+  if (styleMatsCache[id]) return styleMatsCache[id];
+  const def = HALL_STYLES[id];
+  const wallTex = makeSurfaceTexture(def.wall, { seed: id.length * 31 + 13 });
+  const floorTex = makeSurfaceTexture(def.floor, { seed: id.length * 17 + 29, tile: def.tile });
+  const wall = new THREE.MeshStandardMaterial({ map: wallTex, bumpMap: wallTex, bumpScale: 0.008, roughness: 0.96, metalness: 0, envMapIntensity: 0.35, side: THREE.FrontSide });
+  const floor = new THREE.MeshStandardMaterial({ map: floorTex, roughness: def.rough, metalness: 0.06, envMapIntensity: 0.9, side: THREE.DoubleSide });
+  const mats = {
+    wall, floor,
+    ceil: new THREE.MeshBasicMaterial({ color: def.ceil, side: THREE.DoubleSide }),
+    base: new THREE.MeshStandardMaterial({ color: def.base, roughness: 0.7, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+    light: new THREE.MeshBasicMaterial({ color: def.light, side: THREE.DoubleSide }),
+  };
+  [mats.wall, mats.floor, mats.ceil, mats.base, mats.light].forEach((m) => { m.userData.shared = true; });
+  styleMatsCache[id] = mats;
+  return mats;
+}
+
 
 const sceneRoot = new THREE.Group();
 scene.add(sceneRoot);
@@ -1068,7 +1376,9 @@ function subtractSegs(segs, a, b) {
 /* 厚墙 + 踢脚线：墙朝房间外侧长出 thickness，室内表面保持在原来的边界上。
    踢脚线两端各缩 5cm（45mm 厚），转角处刚好拼成直角，避免两个盒子顶面重叠闪烁；
    踢脚线本身再往室内挪 3.5mm，不贴墙面形成共面。 */
-function addRoomSide(b, side, doors = [], thick = 0.22, height = WALL_H) {
+function addRoomSide(b, side, doors = [], thick = 0.22, height = WALL_H, mats = null) {
+  const wallMat = mats ? mats.wall : WALL_MAT;
+  const baseMat = mats ? mats.base : BASE_MAT;
   const x0 = b.x0, x1 = b.x1, z0 = b.z0, z1 = b.z1;
   const TRIM = 0.05;
   const baseSeg = (a, e) => {
@@ -1083,11 +1393,11 @@ function addRoomSide(b, side, doors = [], thick = 0.22, height = WALL_H) {
     const ds = doors.filter((d) => d.side === side);
     ds.forEach((d) => { segs = subtractSegs(segs, d.a, d.b); });
     segs.forEach(([a, e]) => {
-      addBox(WALL_MAT, cx, a, cx, e, 0, height, thick, 3.2);
+      addBox(wallMat, cx, a, cx, e, 0, height, thick, 3.2);
       const bs = baseSeg(a, e);
-      if (bs) addBox(BASE_MAT, baseX, bs[0], baseX, bs[1], 0.03, 0.17, 0.045, 0);
+      if (bs) addBox(baseMat, baseX, bs[0], baseX, bs[1], 0.03, 0.17, 0.045, 0);
     });
-    ds.forEach((d) => addBox(WALL_MAT, cx, d.a, cx, d.b, DOOR_H, height, thick, 3.2));
+    ds.forEach((d) => addBox(wallMat, cx, d.a, cx, d.b, DOOR_H, height, thick, 3.2));
   } else {
     const faceZ = side === 'n' ? z0 : z1;
     const cz = faceZ + (side === 'n' ? -thick / 2 : thick / 2);
@@ -1096,17 +1406,17 @@ function addRoomSide(b, side, doors = [], thick = 0.22, height = WALL_H) {
     const ds = doors.filter((d) => d.side === side);
     ds.forEach((d) => { segs = subtractSegs(segs, d.a, d.b); });
     segs.forEach(([a, e]) => {
-      addBox(WALL_MAT, a, cz, e, cz, 0, height, thick, 3.2);
+      addBox(wallMat, a, cz, e, cz, 0, height, thick, 3.2);
       const bs = baseSeg(a, e);
-      if (bs) addBox(BASE_MAT, bs[0], baseZ, bs[1], baseZ, 0.03, 0.17, 0.045, 0);
+      if (bs) addBox(baseMat, bs[0], baseZ, bs[1], baseZ, 0.03, 0.17, 0.045, 0);
     });
-    ds.forEach((d) => addBox(WALL_MAT, d.a, cz, d.b, cz, DOOR_H, height, thick, 3.2));
+    ds.forEach((d) => addBox(wallMat, d.a, cz, d.b, cz, DOOR_H, height, thick, 3.2));
   }
 }
 
 /* 作者厅和摄影厅的入口墙与走廊/序厅共用：只保留走廊或序厅那一面墙，
    这里补上房间一侧的踢脚线（门洞处断开，两端与侧墙踢脚线留 5cm 转角缝）。 */
-function addSharedDoorBase(room, side, sharedThick) {
+function addSharedDoorBase(room, side, sharedThick, mats = null) {
   const b = roomBounds(room);
   let segs;
   if (side === 'w' || side === 'e') {
@@ -1116,7 +1426,7 @@ function addSharedDoorBase(room, side, sharedThick) {
     (room.doors || []).filter((d) => d.side === side).forEach((d) => { segs = subtractSegs(segs, d.a, d.b); });
     segs.forEach(([a, e]) => {
       const a2 = a + 0.05, e2 = e - 0.05;
-      if (e2 - a2 > 0.08) addBox(BASE_MAT, baseX, a2, baseX, e2, 0.03, 0.17, 0.045, 0);
+      if (e2 - a2 > 0.08) addBox(mats ? mats.base : BASE_MAT, baseX, a2, baseX, e2, 0.03, 0.17, 0.045, 0);
     });
   }
 }
@@ -1127,29 +1437,29 @@ function scalePlaneUv(geo, su, sv) {
   uv.needsUpdate = true;
   return geo;
 }
-function addFloorCeil(x0, x1, z0, z1, h = WALL_H) {
+function addFloorCeil(x0, x1, z0, z1, h = WALL_H, mats = null) {
   const w = x1 - x0, d = z1 - z0;
-  const floor = new THREE.Mesh(scalePlaneUv(new THREE.PlaneGeometry(w, d), w / 2.4, d / 2.4), FLOOR_MAT);
+  const floor = new THREE.Mesh(scalePlaneUv(new THREE.PlaneGeometry(w, d), w / 2.4, d / 2.4), mats ? mats.floor : FLOOR_MAT);
   floor.rotation.x = -Math.PI / 2; floor.position.set((x0 + x1) / 2, 0.01, (z0 + z1) / 2);
   sceneRoot.add(floor);
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(w, d), CEIL_MAT);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mats ? mats.ceil : CEIL_MAT);
   ceil.rotation.x = Math.PI / 2; ceil.position.set((x0 + x1) / 2, h, (z0 + z1) / 2);
   sceneRoot.add(ceil);
 }
-function addFloorOnly(x0, x1, z0, z1) {
+function addFloorOnly(x0, x1, z0, z1, mats = null) {
   const w = x1 - x0, d = z1 - z0;
-  const floor = new THREE.Mesh(scalePlaneUv(new THREE.PlaneGeometry(w, d), w / 2.4, d / 2.4), FLOOR_MAT);
+  const floor = new THREE.Mesh(scalePlaneUv(new THREE.PlaneGeometry(w, d), w / 2.4, d / 2.4), mats ? mats.floor : FLOOR_MAT);
   floor.rotation.x = -Math.PI / 2; floor.position.set((x0 + x1) / 2, 0.01, (z0 + z1) / 2);
   sceneRoot.add(floor);
 }
 function roomBounds(room) { return { x0: room.cx - room.lx / 2, x1: room.cx + room.lx / 2, z0: room.cz - room.lz / 2, z1: room.cz + room.lz / 2 }; }
 
 /* 天花上的条灯：让空间更像展厅，也给画面一点层次 */
-function addCeilingLights(room) {
+function addCeilingLights(room, mats = null) {
   const b = roomBounds(room);
   const wallH = room.h || WALL_H;
   const strip = (w, h, x, y, z) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), LIGHT_MAT);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mats ? mats.light : LIGHT_MAT);
     m.rotation.x = Math.PI / 2; m.position.set(x, y, z);
     sceneRoot.add(m);
   };
@@ -1218,12 +1528,17 @@ function redlinePoints(o) {
   }
   return pts;
 }
+function lineMaterial(o) {
+  const base = new THREE.Color(o.color || '#c8102e');
+  const emissive = base.clone().multiplyScalar(0.18);
+  return new THREE.MeshStandardMaterial({ color: base, roughness: 0.45, metalness: 0, emissive, emissiveIntensity: clamp(numOr(o.glow, 0.55), 0, 1.6) });
+}
 function makeRedlineMesh(o) {
   const curve = new THREE.CatmullRomCurve3(redlinePoints(o), false, 'catmullrom', 0.4);
   const segs = Math.max(30, Math.round((o.len || 8) * 6));
-  const geo = new THREE.TubeGeometry(curve, segs, 0.02, 6, false);
-  const mat = new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.45, metalness: 0, emissive: 0x2c0005, emissiveIntensity: 0.55 });
-  const mesh = new THREE.Mesh(geo, mat);
+  const thick = clamp(numOr(o.thick, 0.02), 0.008, 0.09);
+  const geo = new THREE.TubeGeometry(curve, segs, thick, 6, false);
+  const mesh = new THREE.Mesh(geo, lineMaterial(o));
   mesh.position.set(o.x, 0, o.z);
   mesh.rotation.y = o.rot;
   return mesh;
@@ -1241,7 +1556,11 @@ function makeSocialForWork(work, data) {
 function workLabelMeta(work, data) {
   const first = [fmtDate(work.shot_at || work.created_at), authorNameOf(work, data)].filter(Boolean).join('  ');
   const tags = (work.tags || []).slice(0, 2).join(' · ');
-  return tags ? `${first}\n${tags}` : first;
+  const stats = [
+    workLikeCount(work, data) ? `♥ ${workLikeCount(work, data)}` : '',
+    workCommentsOf(work, data).length ? `评论 ${workCommentsOf(work, data).length}` : '',
+  ].filter(Boolean).join('  ·  ');
+  return [first, tags, stats].filter(Boolean).join('\n');
 }
 
 function createItemMesh(item, work, data, opts) {
@@ -1321,6 +1640,9 @@ function addLayoutObjects(layout, data, parent, opts) {
         ed.picks.push(mesh);
       }
       lineRecs.set(o.id, { obj: o, mesh });
+    } else if (isDecoType(o.type)) {
+      const built = makeDecoObject(o);
+      parent.add(built.group);
     }
   }
   layout.units.forEach((unit) => {
@@ -1353,7 +1675,7 @@ function planHalls(data, savedLayouts) {
   };
   rooms.push(ex);
 
-  // 作者展厅：作品够多的作者才有独立展厅；Philia 排在走廊最前面，不再单独放在大门西侧
+  // 作者展厅：按附件量（图片 + 文字单位）决定是否单独拥有展厅；Philia 排在走廊最前面
   const keys = Object.keys(data.authorWorks).filter((k) => data.authorWorks[k].length);
   const ordered = data.philiaId && keys.includes(data.philiaId)
     ? [data.philiaId, ...keys.filter((k) => k !== data.philiaId)] : keys;
@@ -1361,9 +1683,10 @@ function planHalls(data, savedLayouts) {
   const groupWorks = [];
   for (const key of ordered) {
     const works = orderedAuthorWorks(key, data.authorWorks[key], data);
-    if (works.length >= SOLO_MIN) {
+    const allowance = authorHallAllowance(works, data);
+    if (allowance.eligible) {
       const prof = data.profById[key];
-      soloHalldefs.push({ key, owner: key, name: (prof && prof.nickname) || (key === 'anon' ? 'LuDao 文学社' : '匿名'), works });
+      soloHalldefs.push({ key, owner: key, name: (prof && prof.nickname) || (key === 'anon' ? 'LuDao 文学社' : '匿名'), works, allowance });
     } else {
       groupWorks.push(...works);
     }
@@ -1376,7 +1699,7 @@ function planHalls(data, savedLayouts) {
   const corridorDoors = [];
   soloHalldefs.forEach((def, i) => {
     const layout = savedLayouts && def.owner && savedLayouts[def.owner]
-      ? resolveSavedLayout(savedLayouts[def.owner], def.works, data)
+      ? resolveSavedLayout(savedLayouts[def.owner], def.works, data, def.allowance)
       : buildDefaultAuthorLayout(def.works, data);
     const side = i % 2 === 0 ? -1 : 1;
     const lz = layout.lz;
@@ -1388,7 +1711,7 @@ function planHalls(data, savedLayouts) {
     rooms.push({
       key: def.key, kind: 'author', owner: def.owner, name: def.name,
       cx, cz, lx, lz, rot: side < 0 ? 0 : Math.PI, wallT: 0.2,
-      layout, works: def.works, isGroup: !!def.isGroup,
+      layout, works: def.works, isGroup: !!def.isGroup, style: layout.style || 'white',
       doors: [{ side: doorSide, a: cz - 1.5, b: cz + 1.5 }], wallSides: ['n', 's', 'w', 'e'],
     });
     corridorDoors.push({ side: side < 0 ? 'w' : 'e', a: cz - 1.5, b: cz + 1.5 });
@@ -1465,17 +1788,22 @@ function addBanner(texture, w, h, x, y, z, rot) {
 }
 
 function computeBoardObstacles(room, layout, obstacles) {
-  for (const o of (layout.objects || [])) {
-    if (!o || o.type !== 'board') continue;
+  const addBoxObstacle = (o, halfW, halfD) => {
     const [bcx, bcz] = rotXZ(o.x, o.z, room.rot);
     const wx = room.cx + bcx, wz = room.cz + bcz;
     const tot = room.rot + o.rot;
     const ax = Math.cos(tot), az = -Math.sin(tot);
     const bx = Math.sin(tot), bz = Math.cos(tot);
-    const hw = o.w / 2, ht = BOARD_THICK / 2;
-    const corners = [[-hw, -ht], [hw, -ht], [hw, ht], [-hw, ht]].map(([u, v]) => [wx + ax * u + bx * v, wz + az * u + bz * v]);
+    const corners = [[-halfW, -halfD], [halfW, -halfD], [halfW, halfD], [-halfW, halfD]].map(([u, v]) => [wx + ax * u + bx * v, wz + az * u + bz * v]);
     const xs = corners.map((c) => c[0]), zs = corners.map((c) => c[1]);
     obstacles.push({ x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) });
+  };
+  for (const o of (layout.objects || [])) {
+    if (!o) continue;
+    if (o.type === 'board') addBoxObstacle(o, o.w / 2, BOARD_THICK / 2);
+    else if (o.type === 'doodle' || o.type === 'textbox') addBoxObstacle(o, o.w / 2 + 0.08, 0.16);
+    else if (o.type === 'plinth') addBoxObstacle(o, o.w / 2, o.d / 2);
+    else if (o.type === 'bench') addBoxObstacle(o, o.w / 2, o.d / 2);
   }
 }
 
@@ -1671,15 +1999,16 @@ function buildPublicHall(data, layoutRows) {
 
   for (const r of rooms) {
     const b = roomBounds(r);
-    addFloorCeil(b.x0, b.x1, b.z0, b.z1, r.h || WALL_H);
+    const mats = getHallStyleMats(r.kind === 'author' ? r.style : 'white');
+    addFloorCeil(b.x0, b.x1, b.z0, b.z1, r.h || WALL_H, mats);
     // 作者厅/摄影厅靠走廊、序厅的入口墙由走廊/序厅那一侧来建，避免两层墙叠在一起穿模
     const sharedDoor = (r.kind === 'author' || r.kind === 'ex') && r.doors && r.doors[0] ? r.doors[0].side : null;
     for (const side of r.wallSides) {
       if (side === sharedDoor) continue;
-      addRoomSide(b, side, r.doors || [], r.wallT || 0.22, r.h || WALL_H);
+      addRoomSide(b, side, r.doors || [], r.wallT || 0.22, r.h || WALL_H, mats);
     }
-    if (sharedDoor) addSharedDoorBase(r, sharedDoor, r.kind === 'ex' ? lobby.wallT : corridor.wallT);
-    addCeilingLights(r);
+    if (sharedDoor) addSharedDoorBase(r, sharedDoor, r.kind === 'ex' ? lobby.wallT : corridor.wallT, mats);
+    addCeilingLights(r, mats);
   }
 
   // 序厅横幅
@@ -2428,8 +2757,8 @@ function animateWalk(now) {
 
 /* ================= 作品单元在编辑器的数据同步 ================= */
 const ed = {
-  on: false, user: null, layout: null, group: null,
-  picks: [], unitRecs: new Map(), boardRecs: new Map(), lineRecs: new Map(),
+  on: false, user: null, layout: null, group: null, allowance: null, works: null,
+  picks: [], unitRecs: new Map(), boardRecs: new Map(), lineRecs: new Map(), decoRecs: new Map(),
   selection: null, orbit: { yaw: Math.PI / 2, pitch: 0.9, dist: 30 },
   target: new THREE.Vector3(0, 2.4, 0),
   itemOutline: null, pointers: new Map(), press: null, drag: null, pinch: null,
@@ -2467,18 +2796,35 @@ function syncLineRec(rec) {
   rec.mesh.position.set(rec.obj.x, 0, rec.obj.z);
   rec.mesh.rotation.y = rec.obj.rot;
 }
+function syncDecoRec(rec) {
+  rec.group.position.set(rec.obj.x, 0, rec.obj.z);
+  rec.group.rotation.y = rec.obj.rot || 0;
+}
+function rebuildDecoRec(rec) {
+  const o = rec.obj;
+  const built = makeDecoObject(o);
+  const outline = addDecoOutline(built.group, o);
+  ed.group.add(built.group);
+  for (const pick of built.picks) { pick.userData.pick = { type: 'deco', objectId: o.id }; ed.picks.push(pick); }
+  ed.picks = ed.picks.filter((m) => !(m.userData && m.userData.pick && m.userData.pick.objectId === o.id));
+  for (const pick of built.picks) ed.picks.push(pick);
+  disposeObject3D(rec.group);
+  const next = { obj: o, group: built.group, picks: built.picks, outline };
+  ed.decoRecs.set(o.id, next);
+  return next;
+}
 function rebuildLineGeometry(rec) {
   const o = rec.obj;
   const curve = new THREE.CatmullRomCurve3(redlinePoints(o), false, 'catmullrom', 0.4);
   const segs = Math.max(30, Math.round((o.len || 8) * 6));
-  const geo = new THREE.TubeGeometry(curve, segs, 0.02, 6, false);
+  const geo = new THREE.TubeGeometry(curve, segs, clamp(numOr(o.thick, 0.02), 0.008, 0.09), 6, false);
   rec.mesh.geometry.dispose();
   rec.mesh.geometry = geo;
 }
 function rebuildBoardGeometry(rec) { syncBoardRec(rec); }
 
 function createEditorRecs(layout) {
-  ed.unitRecs = new Map(); ed.boardRecs = new Map(); ed.lineRecs = new Map(); ed.picks = [];
+  ed.unitRecs = new Map(); ed.boardRecs = new Map(); ed.lineRecs = new Map(); ed.decoRecs = new Map(); ed.picks = [];
   ed.group = new THREE.Group();
   sceneRoot.add(ed.group);
   // 展板
@@ -2508,6 +2854,15 @@ function createEditorRecs(layout) {
       ed.picks.push(mesh);
       ed.lineRecs.set(o.id, { obj: o, mesh });
     }
+  }
+  // 涂鸦 / 文字框 / 地面物件
+  for (const o of layout.objects) {
+    if (!isDecoType(o.type)) continue;
+    const built = makeDecoObject(o);
+    ed.group.add(built.group);
+    for (const pick of built.picks) { pick.userData.pick = { type: 'deco', objectId: o.id }; ed.picks.push(pick); }
+    const outline = addDecoOutline(built.group, o);
+    ed.decoRecs.set(o.id, { obj: o, group: built.group, picks: built.picks, outline });
   }
   // 作品单元
   const data = state.data;
@@ -2570,6 +2925,14 @@ function rangeField(label, value, min, max, step, fmt, onInput, onDone) {
   wrap.append(h('div', { class: 'cu-range' }, input, valEl));
   return wrap;
 }
+function colorField(label, value, onChange) {
+  const wrap = h('label', { class: 'cu-field' });
+  wrap.append(h('span', {}, label));
+  const input = h('input', { type: 'color', value: normalizeColor(value, '#141414') });
+  input.addEventListener('change', () => onChange(input.value));
+  wrap.append(input);
+  return wrap;
+}
 function numField(label, value, min, max, step, unit, onChange) {
   const wrap = h('label', { class: 'cu-field' });
   wrap.append(h('span', {}, unit ? `${label}（${unit}）` : label));
@@ -2607,6 +2970,12 @@ function focusSelection() {
     if (!rec) return;
     ed.target.set(rec.obj.x, 0.4, rec.obj.z);
     ed.orbit.dist = clamp(ed.orbit.dist, 8, 20);
+  } else if (sel.type === 'deco') {
+    const rec = ed.decoRecs.get(sel.objectId);
+    if (!rec) return;
+    const y = rec.obj.type === 'plinth' || rec.obj.type === 'bench' ? (rec.obj.h || 1) / 2 : 0.4;
+    ed.target.set(rec.obj.x, y, rec.obj.z);
+    ed.orbit.dist = clamp(ed.orbit.dist, 6, 18);
   }
 }
 
@@ -2614,10 +2983,13 @@ function refreshHighlights() {
   const sel = ed.selection;
   for (const rec of ed.unitRecs.values()) rec.outline.visible = !!(sel && (sel.type === 'unit' || sel.type === 'item') && sel.unitId === rec.unit.id);
   for (const rec of ed.boardRecs.values()) rec.outline.visible = !!(sel && sel.type === 'board' && sel.objectId === rec.board.id);
+  for (const rec of ed.decoRecs.values()) if (rec.outline) rec.outline.visible = !!(sel && sel.type === 'deco' && sel.objectId === rec.obj.id);
   for (const rec of ed.lineRecs.values()) {
     const on = !!(sel && sel.type === 'redline' && sel.objectId === rec.obj.id);
-    rec.mesh.material.emissive.set(on ? 0x5a0008 : 0x2c0005);
-    rec.mesh.material.emissiveIntensity = on ? 1.3 : 0.55;
+    const base = new THREE.Color(rec.obj.color || '#c8102e');
+    rec.mesh.material.color.copy(base);
+    rec.mesh.material.emissive.copy(base.clone().multiplyScalar(on ? 0.34 : 0.18));
+    rec.mesh.material.emissiveIntensity = on ? 1.25 : clamp(numOr(rec.obj.glow, 0.55), 0, 1.6);
   }
   if (ed.itemOutline.parent) ed.itemOutline.parent.remove(ed.itemOutline);
   ed.itemOutline.visible = false;
@@ -2632,6 +3004,7 @@ function selectUnit(id) { setSelection({ type: 'unit', unitId: id }); }
 function selectItem(unitId, itemIdx) { setSelection({ type: 'item', unitId, itemIdx }); }
 function selectBoard(id) { setSelection({ type: 'board', objectId: id }); }
 function selectLine(id) { setSelection({ type: 'redline', objectId: id }); }
+function selectDeco(id) { setSelection({ type: 'deco', objectId: id }); }
 function clearSelection() { setSelection(null); }
 
 function rebuildChips() {
@@ -2649,9 +3022,16 @@ function rebuildChips() {
   for (const o of ed.layout.objects) {
     if (o.type === 'redline') {
       ln += 1;
-      const b = h('button', { class: 'cu-chip' + (sel && sel.type === 'redline' && sel.objectId === o.id ? ' on' : ''), type: 'button', onclick: () => selectLine(o.id) }, `红线 ${ln}`);
+      const b = h('button', { class: 'cu-chip' + (sel && sel.type === 'redline' && sel.objectId === o.id ? ' on' : ''), type: 'button', onclick: () => selectLine(o.id) }, `线条 ${ln}`);
       box.append(b);
     }
+  }
+  const dc = {};
+  for (const o of ed.layout.objects) {
+    if (!isDecoType(o.type)) continue;
+    dc[o.type] = (dc[o.type] || 0) + 1;
+    const b = h('button', { class: 'cu-chip' + (sel && sel.type === 'deco' && sel.objectId === o.id ? ' on' : ''), type: 'button', onclick: () => selectDeco(o.id) }, `${DECO_LABELS[o.type] || o.type} ${dc[o.type]}`);
+    box.append(b);
   }
   box.hidden = !box.children.length;
 }
@@ -2754,10 +3134,135 @@ function buildInspector() {
       rangeField('角度', o.rot, -Math.PI, Math.PI, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { o.rot = v; syncLineRec(rec); markDirty(); }),
       rangeField('长度', o.len, 2, Math.max(4, ed.layout.lx - 1), 0.05, (v) => fmtNum(v, 1) + 'm', (v) => { o.len = v; rebuildLineGeometry(rec); markDirty(); }),
       rangeField('起伏', o.wave, 0, 1.6, 0.01, (v) => fmtNum(v, 2), (v) => { o.wave = v; rebuildLineGeometry(rec); markDirty(); }),
+      colorField('颜色', o.color, (v) => { o.color = normalizeColor(v, '#c8102e'); rec.mesh.material = lineMaterial(o); rec.mesh.material.needsUpdate = true; markDirty(); }),
+      rangeField('粗细', o.thick, 0.008, 0.09, 0.001, (v) => fmtNum(v, 3), (v) => { o.thick = v; rebuildLineGeometry(rec); markDirty(); }),
+      rangeField('发光', o.glow, 0, 1.6, 0.01, (v) => fmtNum(v, 2), (v) => { o.glow = v; rec.mesh.material.emissiveIntensity = v; markDirty(); }),
     ));
     add(h('div', { class: 'cu-row' },
       h('button', { class: 'cu-btn', type: 'button', onclick: () => { o.seed = Math.random() * 6; rebuildLineGeometry(rec); markDirty(); } }, '换一种走势'),
       h('button', { class: 'cu-btn danger', type: 'button', onclick: () => deleteObject(o.id) }, '删除红线'),
+    ));
+    return;
+  }
+
+  if (sel.type === 'deco') {
+    const rec = ed.decoRecs.get(sel.objectId); if (!rec) return;
+    const o = rec.obj;
+    const label = DECO_LABELS[o.type] || '物件';
+    const live = () => { const rr = ed.decoRecs.get(o.id); if (rr) syncDecoRec(rr); markDirty(); };
+    const rebuild = () => { const rr = ed.decoRecs.get(o.id); if (!rr) return; rebuildDecoRec(rr); refreshHighlights(); markDirty(); };
+    add(head(label, focusBtn));
+    const isPanel = o.type === 'doodle' || o.type === 'textbox';
+    const hasRot = o.type !== 'floorRing';
+    if (o.type === 'doodle') add(h('p', { class: 'cu-hint' }, '一块可以自己画的板子；点「编辑画面」打开画板，画完会挂在这里。可拖动、转向、改大小，前后两面都能看到。'));
+    else if (o.type === 'textbox') add(h('p', { class: 'cu-hint' }, '可改文字、字色、底色、字体和对齐。文字框是双面挂板，拖动它选择位置。'));
+    else if (o.type === 'floorArrow') add(h('p', { class: 'cu-hint' }, '地面箭头，像导览标识一样指向某个方向。'));
+    else if (o.type === 'floorRing') add(h('p', { class: 'cu-hint' }, '地面圆环，可以圈住一个位置或作为路线节点。'));
+    else if (o.type === 'floorRect') add(h('p', { class: 'cu-hint' }, '一块地毯/色块，也可以当地面分区。'));
+    else if (o.type === 'floorLight') add(h('p', { class: 'cu-hint' }, '贴地灯带，颜色和亮度可以调。'));
+    else if (o.type === 'plinth') add(h('p', { class: 'cu-hint' }, '展台，可以用来放作品或作为空间支点。'));
+    else if (o.type === 'bench') add(h('p', { class: 'cu-hint' }, '长凳，观众可以在这里停下来。'));
+    const fields = h('div', { class: 'cu-fields' },
+      numField('位置 X', o.x, -ed.layout.lx / 2, ed.layout.lx / 2, 0.1, 'm', (v) => { o.x = v; live(); }),
+      numField('位置 Z', o.z, -ed.layout.lz / 2, ed.layout.lz / 2, 0.1, 'm', (v) => { o.z = v; live(); }),
+    );
+    if (hasRot) fields.append(rangeField('旋转', o.rot || 0, -Math.PI, Math.PI, 0.01, (v) => Math.round(v * 180 / Math.PI) + '°', (v) => { o.rot = v; live(); }));
+    if (isPanel) {
+      fields.append(numField('宽度', o.w, 0.6, 4.0, 0.1, 'm', (v) => { o.w = v; rebuild(); }));
+      fields.append(numField('高度', o.h, 0.5, 4.0, 0.1, 'm', (v) => { o.h = v; rebuild(); }));
+    } else if (o.type === 'floorArrow') {
+      fields.append(rangeField('长度', o.len, 0.4, 6, 0.05, (v) => fmtNum(v, 1) + 'm', (v) => { o.len = v; rebuild(); }));
+      fields.append(rangeField('宽度', o.width, 0.15, 2.5, 0.05, (v) => fmtNum(v, 2) + 'm', (v) => { o.width = v; rebuild(); }));
+    } else if (o.type === 'floorRing') {
+      fields.append(rangeField('半径', o.radius, 0.12, 3.5, 0.05, (v) => fmtNum(v, 2) + 'm', (v) => { o.radius = v; rebuild(); }));
+      fields.append(rangeField('环宽', o.width, 0.02, 1.2, 0.01, (v) => fmtNum(v, 2) + 'm', (v) => { o.width = v; rebuild(); }));
+    } else if (o.type === 'floorRect') {
+      fields.append(rangeField('长度', o.w, 0.5, 12, 0.1, (v) => fmtNum(v, 1) + 'm', (v) => { o.w = v; rebuild(); }));
+      fields.append(rangeField('宽度', o.d, 0.5, 12, 0.1, (v) => fmtNum(v, 1) + 'm', (v) => { o.d = v; rebuild(); }));
+    } else if (o.type === 'floorLight') {
+      fields.append(rangeField('长度', o.len, 0.4, 10, 0.1, (v) => fmtNum(v, 1) + 'm', (v) => { o.len = v; rebuild(); }));
+      fields.append(rangeField('宽度', o.width, 0.03, 0.6, 0.01, (v) => fmtNum(v, 2) + 'm', (v) => { o.width = v; rebuild(); }));
+    } else if (o.type === 'plinth') {
+      fields.append(rangeField('宽度', o.w, 0.25, 3, 0.05, (v) => fmtNum(v, 2) + 'm', (v) => { o.w = v; rebuild(); }));
+      fields.append(rangeField('深度', o.d, 0.25, 3, 0.05, (v) => fmtNum(v, 2) + 'm', (v) => { o.d = v; rebuild(); }));
+      fields.append(rangeField('高度', o.h, 0.2, 1.8, 0.05, (v) => fmtNum(v, 2) + 'm', (v) => { o.h = v; rebuild(); }));
+    } else if (o.type === 'bench') {
+      fields.append(rangeField('长度', o.w, 0.6, 5, 0.05, (v) => fmtNum(v, 2) + 'm', (v) => { o.w = v; rebuild(); }));
+      fields.append(rangeField('深度', o.d, 0.3, 1.1, 0.02, (v) => fmtNum(v, 2) + 'm', (v) => { o.d = v; rebuild(); }));
+      fields.append(rangeField('高度', o.h, 0.25, 0.8, 0.02, (v) => fmtNum(v, 2) + 'm', (v) => { o.h = v; rebuild(); }));
+    }
+    if (isPanel) {
+      // 手绘/文字的颜色和底色在弹窗里改；这里不用额外颜色控件
+    } else {
+      fields.append(colorField('颜色', o.color, (v) => { o.color = normalizeColor(v, '#1a1a1a'); rebuild(); }));
+    }
+    add(fields);
+    const row = h('div', { class: 'cu-row' });
+    if (o.type === 'doodle') {
+      row.append(h('button', { class: 'cu-btn', type: 'button', onclick: async () => {
+        const data = await openDoodleModal(o.data || '', o.bg || '#fbfaf7');
+        if (!data) return;
+        o.data = data; o.bg = o.bg || '#fbfaf7'; rebuild();
+      } }, '编辑画面'));
+    }
+    if (o.type === 'textbox') {
+      row.append(h('button', { class: 'cu-btn', type: 'button', onclick: async () => {
+        const data = await openTextModal(o);
+        if (!data) return;
+        o.text = data.text.slice(0, 2000); o.color = normalizeColor(data.color, '#141414'); o.bg = normalizeColor(data.bg, '#fbfaf7'); o.align = data.align; o.font = data.font;
+        rebuild();
+      } }, '编辑文字'));
+    }
+    row.append(h('button', { class: 'cu-btn danger', type: 'button', onclick: () => deleteObject(o.id) }, '删除'));
+    add(row);
+    return;
+  }
+
+  if (sel.type === 'addfloor') {
+    add(head('添加地面物件'));
+    add(h('p', { class: 'cu-hint' }, '这些物件都贴在地面上，可以选中后拖动、转向、改颜色和大小。慢慢加，给观众留一条能走的路线。'));
+    const row = h('div', { class: 'cu-row' },
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => addFloorObject('redline') }, '彩色线条'),
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => addFloorObject('floorArrow') }, '箭头'),
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => addFloorObject('floorRing') }, '圆环'),
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => addFloorObject('floorRect') }, '地毯 / 色块'),
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => addFloorObject('floorLight') }, '灯带'),
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => addFloorObject('plinth') }, '展台'),
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => addFloorObject('bench') }, '长凳'),
+    );
+    add(row);
+    return;
+  }
+
+  if (sel.type === 'hallSettings') {
+    const a = ed.allowance || (ed.works ? authorHallAllowance(ed.works, state.data) : null);
+    if (!a) { box.hidden = true; return; }
+    add(head('展厅设置'));
+    add(h('p', { class: 'cu-hint' }, `你的展厅资格：图片 ${a.images} 张 + 文字 ${a.textUnits} 单位 = 附件 ${a.score}（独立展厅需 ${HALL_ATTACH_MIN}）。可设置宽度 ${a.minWidth}–${a.maxWidth}m，额外长度最多 ${a.extraLength}m。`));
+    add(h('div', { class: 'cu-row', style: 'margin-top:8px' },
+      ...HALL_STYLE_IDS.map((sid) => h('button', {
+        class: 'cu-btn' + (normalizeStyle(ed.layout.style) === sid ? ' on' : ''),
+        type: 'button',
+        style: `border-left: 6px solid ${HALL_STYLES[sid].wall}`,
+        onclick: () => applyHallStyle(sid),
+      }, HALL_STYLES[sid].label)),
+    ));
+    const w = clamp(numOr(ed.layout.lz, a.defaultWidth), a.minWidth, a.maxWidth);
+    const base = buildDefaultAuthorLayout(ed.works, state.data, { lz: w });
+    const extra = clamp(numOr(ed.layout.lx - base.lx, 0), 0, a.extraLength);
+    const draft = { w, extra };
+    const hint = h('p', { class: 'cu-hint' }, `当前宽度 ${fmtNum(w, 1)}m；内容自动需要至少 ${fmtNum(base.lx, 1)}m 长。`);
+    add(hint);
+    add(h('div', { class: 'cu-fields' },
+      rangeField('展厅宽度', w, a.minWidth, a.maxWidth, 0.5, (v) => fmtNum(v, 1) + 'm', (v) => { draft.w = v; }, () => {
+        const auto = buildDefaultAuthorLayout(ed.works, state.data, { lz: draft.w });
+        hint.textContent = `当前宽度 ${fmtNum(draft.w, 1)}m；内容自动需要至少 ${fmtNum(auto.lx, 1)}m 长。`;
+      }),
+      rangeField('额外长度', extra, 0, a.extraLength, 0.5, (v) => fmtNum(v, 1) + 'm', (v) => { draft.extra = v; }),
+    ));
+    add(h('p', { class: 'cu-hint' }, '应用尺寸会按新尺寸重新自动排布作品；你亲手调整过的作品单元位置会重置，但涂鸦、文字框、展板、线条和地面物件会保留。'));
+    add(h('div', { class: 'cu-row' },
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => applyHallSize(draft.w, draft.extra) }, '应用尺寸并重新排布作品'),
     ));
     return;
   }
@@ -2844,6 +3349,13 @@ function deleteObject(id) {
     ed.layout.objects = ed.layout.objects.filter((o) => o.id !== id);
     ed.picks = ed.picks.filter((m) => !(m.userData.pick && m.userData.pick.objectId === id));
   }
+  const dRec = ed.decoRecs.get(id);
+  if (dRec) {
+    disposeObject3D(dRec.group);
+    ed.decoRecs.delete(id);
+    ed.layout.objects = ed.layout.objects.filter((o) => o.id !== id);
+    ed.picks = ed.picks.filter((m) => !(m.userData.pick && m.userData.pick.objectId === id));
+  }
   clearSelection(); markDirty();
 }
 function disposeObject3D(obj) {
@@ -2858,6 +3370,212 @@ function disposeObject3D(obj) {
     if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(dm);
   });
   if (obj.parent) obj.parent.remove(obj);
+}
+
+
+/* ================= 编辑器：画板 / 文字框弹窗 ================= */
+const DRAW_SWATCHES = ['#c8102e', '#141414', '#fbfaf7', '#e5b532', '#1b4d8f', '#2f7a55', '#d77a9a', '#7a5ac8'];
+let drawSession = null, drawStroke = null;
+let textSession = null;
+function setDrawColor(v) {
+  const input = $('#cu-draw-color'); if (input) input.value = v;
+  const wrap = $('#cu-draw-swatches');
+  if (wrap) [...wrap.children].forEach((b) => b.classList.toggle('on', b.dataset.color === v));
+}
+function drawUndoPush() {
+  if (!drawSession) return;
+  const c = $('#cu-draw-canvas');
+  try { drawSession.undo.push(c.getContext('2d').getImageData(0, 0, c.width, c.height)); } catch (_) {}
+  if (drawSession.undo.length > 8) drawSession.undo.shift();
+}
+async function openDoodleModal(existingData, bg = '#fbfaf7') {
+  const modal = $('#cu-draw-modal'); const canvas = $('#cu-draw-canvas');
+  canvas.width = 1024; canvas.height = 768;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = bg || '#fbfaf7'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (existingData) {
+    await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => { ctx.drawImage(img, 0, 0, canvas.width, canvas.height); resolve(); };
+      img.onerror = () => resolve();
+      img.src = existingData;
+    });
+  }
+  $('#cu-draw-eraser').checked = false;
+  $('#cu-draw-size').value = 10;
+  setDrawColor('#c8102e');
+  drawSession = { undo: [], bg: bg || '#fbfaf7' };
+  modal.hidden = false;
+  return new Promise((resolve) => { drawSession.resolve = resolve; });
+}
+function closeDoodleModal(value) {
+  const modal = $('#cu-draw-modal'); modal.hidden = true;
+  const res = drawSession && drawSession.resolve;
+  drawSession = null; drawStroke = null;
+  if (res) res(value);
+}
+function bindDoodleEvents() {
+  const canvas = $('#cu-draw-canvas'); if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const point = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width * canvas.width, y: (e.clientY - r.top) / r.height * canvas.height };
+  };
+  const colorNow = () => $('#cu-draw-eraser').checked ? (drawSession ? drawSession.bg : '#fbfaf7') : $('#cu-draw-color').value;
+  const strokeNow = () => clamp(Number($('#cu-draw-size').value) || 10, 2, 40) * (canvas.width / Math.max(1, canvas.getBoundingClientRect().width || 512)) * 0.65;
+  const start = (e) => {
+    if (!drawSession) return;
+    e.preventDefault(); canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+    drawUndoPush();
+    drawStroke = { id: e.pointerId, last: point(e) };
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = colorNow(); ctx.fillStyle = colorNow(); ctx.lineWidth = strokeNow();
+    const p = drawStroke.last; ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1, ctx.lineWidth / 2), 0, Math.PI * 2); ctx.fill();
+  };
+  const move = (e) => {
+    if (!drawSession || !drawStroke || drawStroke.id !== e.pointerId) return;
+    e.preventDefault();
+    const p = point(e);
+    ctx.strokeStyle = colorNow(); ctx.fillStyle = colorNow(); ctx.lineWidth = strokeNow();
+    ctx.beginPath(); ctx.moveTo(drawStroke.last.x, drawStroke.last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    drawStroke.last = p;
+  };
+  const end = (e) => {
+    if (drawStroke && drawStroke.id === e.pointerId) drawStroke = null;
+  };
+  canvas.addEventListener('pointerdown', start);
+  canvas.addEventListener('pointermove', move);
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+  const sw = $('#cu-draw-swatches');
+  if (sw) {
+    for (const c of DRAW_SWATCHES) sw.append(h('button', { class: 'cu-swatch', type: 'button', 'data-color': c, style: `background:${c}`, onclick: () => setDrawColor(c) }));
+  }
+}
+async function openTextModal(init) {
+  const modal = $('#cu-text-modal');
+  $('#cu-text-input').value = init.text || '';
+  $('#cu-text-color').value = init.color || '#141414';
+  $('#cu-text-bg').value = init.bg || '#fbfaf7';
+  $('#cu-text-font').value = init.font === 'sans' ? 'sans' : 'serif';
+  $('#cu-text-align').value = ['left', 'center', 'right'].includes(init.align) ? init.align : 'left';
+  modal.hidden = false;
+  return new Promise((resolve) => { textSession = { resolve }; });
+}
+function closeTextModal(value) {
+  const modal = $('#cu-text-modal'); modal.hidden = true;
+  const res = textSession && textSession.resolve;
+  textSession = null;
+  if (res) res(value);
+}
+function bindTextEvents() {
+  const save = $('#cu-text-save');
+  if (save) save.addEventListener('click', () => {
+    const text = $('#cu-text-input').value;
+    closeTextModal({ text, color: $('#cu-text-color').value, bg: $('#cu-text-bg').value, align: $('#cu-text-align').value, font: $('#cu-text-font').value });
+  });
+  const cancel = () => closeTextModal(null);
+  ['#cu-text-cancel', '#cu-text-x'].forEach((sel) => { const el = $(sel); if (el) el.addEventListener('click', cancel); });
+  $('#cu-text-modal')?.addEventListener('pointerdown', (e) => { if (e.target.id === 'cu-text-modal') cancel(); });
+}
+function bindDrawEvents() {
+  const save = $('#cu-draw-save');
+  if (save) save.addEventListener('click', () => {
+    try {
+      const data = $('#cu-draw-canvas').toDataURL('image/webp', 0.82);
+      closeDoodleModal(data);
+    } catch (_) { setStatus('图片保存失败，请重试'); }
+  });
+  const cancel = () => closeDoodleModal(null);
+  ['#cu-draw-cancel', '#cu-draw-x'].forEach((sel) => { const el = $(sel); if (el) el.addEventListener('click', cancel); });
+  $('#cu-draw-modal')?.addEventListener('pointerdown', (e) => { if (e.target.id === 'cu-draw-modal') cancel(); });
+  const clear = $('#cu-draw-clear'); if (clear) clear.addEventListener('click', () => { if (!drawSession) return; drawUndoPush(); const c = $('#cu-draw-canvas'); const x = c.getContext('2d'); x.fillStyle = drawSession.bg; x.fillRect(0, 0, c.width, c.height); });
+  const undo = $('#cu-draw-undo'); if (undo) undo.addEventListener('click', () => { if (!drawSession || !drawSession.undo.length) return; const c = $('#cu-draw-canvas'); c.getContext('2d').putImageData(drawSession.undo.pop(), 0, 0); });
+  $('#cu-draw-color')?.addEventListener('input', (e) => { if (e.target && e.target.value) setDrawColor(e.target.value); });
+  bindDoodleEvents();
+  bindTextEvents();
+}
+
+/* 添加一个已完成制作的装饰对象 */
+function addDecoObject(o, select = true) {
+  const id = o.id || uid(o.type[0] || 'd');
+  const obj = { ...o, id };
+  const built = makeDecoObject(obj);
+  ed.group.add(built.group);
+  for (const pick of built.picks) { pick.userData.pick = { type: 'deco', objectId: id }; ed.picks.push(pick); }
+  const outline = addDecoOutline(built.group, obj);
+  ed.layout.objects.push(obj);
+  ed.decoRecs.set(id, { obj, group: built.group, picks: built.picks, outline });
+  if (select) selectDeco(id);
+  markDirty();
+  return obj;
+}
+function nextDecoSpot() {
+  const n = ed.decoRecs.size;
+  const x = ((n % 3) - 1) * 2.3;
+  const z = (Math.floor(n / 3) % 3 - 1) * 2.0;
+  return { x: clamp(x, -ed.layout.lx / 2 + 1.2, ed.layout.lx / 2 - 1.2), z: clamp(z, -ed.layout.lz / 2 + 1.2, ed.layout.lz / 2 - 1.2) };
+}
+async function addDoodleDialog() {
+  const modal = await openDoodleModal('', '#fbfaf7');
+  if (!modal) return;
+  const p = nextDecoSpot();
+  const o = { id: uid('d'), type: 'doodle', x: p.x, z: p.z, rot: 0, w: 2.0, h: 1.5, data: modal, bg: '#fbfaf7' };
+  addDecoObject(o);
+  setStatus('涂鸦已挂上；拖动它移到喜欢的位置');
+}
+async function addTextDialog() {
+  const data = await openTextModal({ text: '', color: '#141414', bg: '#fbfaf7', align: 'left', font: 'serif' });
+  if (!data || !String(data.text || '').trim()) return;
+  const p = nextDecoSpot();
+  const o = { id: uid('t'), type: 'textbox', x: p.x, z: p.z, rot: 0, w: 2.4, h: 1.2, text: data.text.slice(0, 2000), color: data.color, bg: data.bg, align: data.align, font: data.font };
+  addDecoObject(o);
+  setStatus('文字框已挂上；拖动它或点「编辑文字」修改');
+}
+function addFloorObject(kind) {
+  const p = nextDecoSpot();
+  let o;
+  if (kind === 'redline') { addRedline(); return; }
+  if (kind === 'floorArrow') o = { id: uid('a'), type: 'floorArrow', x: p.x, z: p.z, rot: 0, len: 1.8, width: 0.9, color: '#c8102e' };
+  else if (kind === 'floorRing') o = { id: uid('r'), type: 'floorRing', x: p.x, z: p.z, rot: 0, radius: 0.75, width: 0.12, color: '#1a1a1a' };
+  else if (kind === 'floorRect') o = { id: uid('q'), type: 'floorRect', x: p.x, z: p.z, rot: 0, w: 3.0, d: 2.0, color: '#d9c7a5' };
+  else if (kind === 'floorLight') o = { id: uid('g'), type: 'floorLight', x: p.x, z: p.z, rot: 0, len: 3.2, width: 0.12, color: '#ffd894' };
+  else if (kind === 'plinth') o = { id: uid('p'), type: 'plinth', x: p.x, z: p.z, rot: 0, w: 0.8, d: 0.8, h: 0.9, color: '#f2f0ea' };
+  else if (kind === 'bench') o = { id: uid('n'), type: 'bench', x: p.x, z: p.z, rot: 0, w: 2.4, d: 0.52, h: 0.45, color: '#b29a7d' };
+  else return;
+  addDecoObject(o);
+}
+
+
+function applyHallStyle(style) {
+  ed.layout.style = normalizeStyle(style);
+  mountEditorLayout(ed.layout);
+  ed.selection = { type: 'hallSettings' };
+  refreshUI();
+  markDirty();
+}
+function applyHallSize(width, extra) {
+  if (!ed.works || !ed.allowance) return;
+  const a = ed.allowance;
+  const w = clamp(width, a.minWidth, a.maxWidth);
+  const auto = buildDefaultAuthorLayout(ed.works, state.data, { lz: w });
+  const extraLen = clamp(extra, 0, a.extraLength);
+  const wantedLen = auto.lx + extraLen;
+  if (!confirm(`按 ${fmtNum(w, 1)}m 宽、最少 ${fmtNum(wantedLen, 1)}m 长重新排布？作品中你亲手摆的单元位置会重置；涂鸦、文字框、展板、线条和地面物件会保留。`)) return;
+  const def = buildDefaultAuthorLayout(ed.works, state.data, { lz: w, minLength: wantedLen });
+  const old = ed.layout;
+  const keep = (old.objects || []).filter((o) => !(o.type === 'board' && (o.id === 'b0' || o.id === 'b1')));
+  const usedIds = new Set(def.objects.map((o) => o.id));
+  const objects = [...def.objects, ...keep.filter((o) => !usedIds.has(o.id))];
+  for (const o of objects) {
+    o.x = clamp(numOr(o.x, 0), -def.lx / 2 + 0.5, def.lx / 2 - 0.5);
+    o.z = clamp(numOr(o.z, 0), -def.lz / 2 + 0.5, def.lz / 2 - 0.5);
+  }
+  ed.layout = { ...def, style: normalizeStyle(old.style), objects };
+  mountEditorLayout(ed.layout);
+  ed.selection = { type: 'hallSettings' };
+  refreshUI();
+  markDirty();
+  setStatus('尺寸已应用：作品已重新自动化排布，你的创作物件都保留着');
 }
 
 function addBoard() {
@@ -2884,7 +3602,7 @@ function addBoard() {
 }
 function addRedline() {
   const id = uid('l');
-  const o = { id, type: 'redline', x: 0, z: 0, rot: 0, len: Math.min(10, Math.max(4, ed.layout.lx - 4)), wave: 0.5, seed: Math.random() * 6 };
+  const o = { id, type: 'redline', x: 0, z: 0, rot: 0, len: Math.min(10, Math.max(4, ed.layout.lx - 4)), wave: 0.5, seed: Math.random() * 6, color: '#c8102e', thick: 0.02, glow: 0.55 };
   ed.layout.objects.push(o);
   const mesh = makeRedlineMesh(o);
   ed.group.add(mesh);
@@ -2894,15 +3612,24 @@ function addRedline() {
   selectLine(id); markDirty();
 }
 
+function serializeObject(o) {
+  const out = { id: o.id, type: o.type, x: r3(o.x), z: r3(o.z), rot: r3(o.rot) };
+  if (o.type === 'board') return { ...out, w: r3(o.w), h: r3(o.h) };
+  if (o.type === 'redline') return { ...out, len: r3(o.len), wave: r3(o.wave), seed: r3(o.seed), color: normalizeColor(o.color, '#c8102e'), thick: r3(o.thick), glow: r3(o.glow) };
+  if (o.type === 'doodle') return { ...out, w: r3(o.w), h: r3(o.h), data: o.data || '', bg: o.bg || '#fbfaf7' };
+  if (o.type === 'textbox') return { ...out, w: r3(o.w), h: r3(o.h), text: o.text || '', color: o.color, bg: o.bg, align: o.align, font: o.font };
+  if (o.type === 'floorArrow' || o.type === 'floorLight') return { ...out, len: r3(o.len), width: r3(o.width), color: o.color };
+  if (o.type === 'floorRing') return { ...out, radius: r3(o.radius), width: r3(o.width), color: o.color };
+  if (o.type === 'floorRect') return { ...out, w: r3(o.w), d: r3(o.d), color: o.color };
+  if (o.type === 'plinth' || o.type === 'bench') return { ...out, w: r3(o.w), d: r3(o.d), h: r3(o.h), color: o.color };
+  return out;
+}
 function serializeLayout() {
   const units = ed.layout.units.map((u) => ({
     id: u.id, workId: u.workId, x: r3(u.x), z: r3(u.z), rot: r3(u.rot), hostId: u.hostId || null,
     items: u.items.map((it) => ({ kind: it.kind, workId: it.workId, fileId: it.fileId, lx: r3(it.lx), ly: r3(it.ly), lz: r3(it.lz), w: r3(it.w), h: r3(it.h), rz: r3(it.rz || 0), ry: r3(it.ry || 0) })),
   }));
-  const objects = ed.layout.objects.map((o) => o.type === 'board'
-    ? { id: o.id, type: 'board', x: r3(o.x), z: r3(o.z), rot: r3(o.rot), w: r3(o.w), h: r3(o.h) }
-    : { id: o.id, type: 'redline', x: r3(o.x), z: r3(o.z), rot: r3(o.rot), len: r3(o.len), wave: r3(o.wave), seed: r3(o.seed) });
-  return { v: 1, lx: ed.layout.lx, lz: ed.layout.lz, units, objects };
+  return { v: 1, lx: r3(ed.layout.lx), lz: r3(ed.layout.lz), style: normalizeStyle(ed.layout.style), units, objects: ed.layout.objects.map(serializeObject) };
 }
 
 async function saveNow(force) {
@@ -3027,6 +3754,13 @@ function onCurateDown(e) {
       if (g) ed.drag = { kind: 'redline', objectId: p.objectId, gx: g.x, gz: g.z };
       return;
     }
+    if (p.type === 'deco') {
+      const rec = ed.decoRecs.get(p.objectId); if (!rec) { ed.press = null; return; }
+      selectDeco(p.objectId);
+      const g = dragStartGround(e, rec.obj.x, rec.obj.z);
+      if (g) ed.drag = { kind: 'deco', objectId: p.objectId, gx: g.x, gz: g.z };
+      return;
+    }
   }
   ed.press.orbit = true;
 }
@@ -3091,6 +3825,13 @@ function onCurateMove(e) {
       rec.obj.x = clamp(hit.x + ed.drag.gx, -ed.layout.lx / 2, ed.layout.lx / 2);
       rec.obj.z = clamp(hit.z + ed.drag.gz, -ed.layout.lz / 2, ed.layout.lz / 2);
       syncLineRec(rec);
+    } else if (ed.drag.kind === 'deco') {
+      const rec = ed.decoRecs.get(ed.drag.objectId); if (!rec) return;
+      const hit = new THREE.Vector3();
+      if (!rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return;
+      rec.obj.x = clamp(hit.x + ed.drag.gx, -ed.layout.lx / 2 + 0.3, ed.layout.lx / 2 - 0.3);
+      rec.obj.z = clamp(hit.z + ed.drag.gz, -ed.layout.lz / 2 + 0.3, ed.layout.lz / 2 - 0.3);
+      syncDecoRec(rec);
     }
     return;
   }
@@ -3112,7 +3853,7 @@ function onCurateUp(e) {
       else if (p.orbit) clearSelection();
     } else {
       if (ed.drag) {
-        if (ed.drag.kind === 'unit' || ed.drag.kind === 'board' || ed.drag.kind === 'redline' || ed.drag.kind === 'item') markDirty();
+        if (ed.drag.kind === 'unit' || ed.drag.kind === 'board' || ed.drag.kind === 'redline' || ed.drag.kind === 'deco' || ed.drag.kind === 'item') markDirty();
         buildInspector();
       }
     }
@@ -3145,10 +3886,11 @@ function failCurate(msg) {
 function mountEditorLayout(layout) {
   disposeSceneContents();
   state.built = false;
-  const room = { cx: 0, cz: 0, lx: layout.lx, lz: layout.lz, rot: 0, doors: [{ side: 'e', a: -1.5, b: 1.5 }], wallSides: ['n', 's', 'w', 'e'] };
+  const room = { cx: 0, cz: 0, lx: layout.lx, lz: layout.lz, rot: 0, style: normalizeStyle(layout.style), doors: [{ side: 'e', a: -1.5, b: 1.5 }], wallSides: ['n', 's', 'w', 'e'] };
   const b = roomBounds(room);
-  addFloorOnly(b.x0, b.x1, b.z0, b.z1);
-  for (const side of room.wallSides) addRoomSide(b, side, room.doors);
+  const mats = getHallStyleMats(room.style);
+  addFloorOnly(b.x0, b.x1, b.z0, b.z1, mats);
+  for (const side of room.wallSides) addRoomSide(b, side, room.doors, 0.22, WALL_H, mats);
   ed.layout = layout;
   ed.room = room;
   ed.selection = null;
@@ -3174,11 +3916,17 @@ async function startCurate() {
     const rawWorks = state.data.authorWorks[USER.id] || state.data.works.filter((w) => w.owner === USER.id);
     const works = orderedAuthorWorks(USER.id, rawWorks, state.data);
     if (!works.length) { failCurate('你还没有发布过作品，发布之后再回来策展吧。'); return; }
-    if (works.length < SOLO_MIN) { failCurate(`你的作品现在还放在群展里；作品满 ${SOLO_MIN} 件后会拥有自己的展厅，就可以自主策展了。`); return; }
+    const allowance = authorHallAllowance(works, state.data);
+    ed.allowance = allowance;
+    ed.works = works;
+    if (!allowance.eligible) {
+      failCurate(`你的作品附件还不够多：当前图片 ${allowance.images} 张 + 文字 ${allowance.textUnits} 单位 = ${allowance.score}，达到 ${HALL_ATTACH_MIN} 后会有自己的展厅，就能自主策展。`);
+      return;
+    }
     const rows = await api(`hall_layouts?select=owner,layout&owner=eq.${encodeURIComponent(USER.id)}&limit=1`).catch(() => []);
     const saved = rows && rows[0] ? rows[0].layout : null;
     const layout = saved && saved.v === 1 && Array.isArray(saved.units)
-      ? resolveSavedLayout(saved, works, state.data)
+      ? resolveSavedLayout(saved, works, state.data, allowance)
       : buildDefaultAuthorLayout(works, state.data);
     // 编辑器里始终是“门在 +x”的本地坐标系
     ed.on = true;
@@ -3274,6 +4022,11 @@ function bindCurateUI() {
   $('#cu-save').addEventListener('click', () => saveNow(true));
   $('#cu-add-board').addEventListener('click', addBoard);
   $('#cu-add-line').addEventListener('click', addRedline);
+  $('#cu-add-doodle')?.addEventListener('click', addDoodleDialog);
+  $('#cu-add-textbox')?.addEventListener('click', addTextDialog);
+  $('#cu-add-floor')?.addEventListener('click', () => setSelection({ type: 'addfloor' }));
+  $('#cu-settings')?.addEventListener('click', () => setSelection({ type: 'hallSettings' }));
+  bindDrawEvents();
   $('#cu-frame').addEventListener('click', () => { frameRoom(); refreshUI(); });
   $('#cu-back').addEventListener('click', async (e) => {
     e.preventDefault();
@@ -3281,7 +4034,7 @@ function bindCurateUI() {
     location.href = '../#/me';
   });
   $('#cu-reset').addEventListener('click', async () => {
-    if (!confirm('恢复默认布局？你自己摆放的位置、展板和红线都会被清掉。')) return;
+    if (!confirm('恢复默认布局？你自己摆放的位置、涂鸦、文字框、展板、线条和地面物件都会被清掉。')) return;
     ed.layout = buildDefaultAuthorLayout(orderedAuthorWorks(USER.id, state.data.authorWorks[USER.id] || state.data.works.filter((w) => w.owner === USER.id), state.data), state.data);
     try {
       await api(`hall_layouts?owner=eq.${encodeURIComponent(USER.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
