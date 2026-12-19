@@ -64,6 +64,24 @@ const fileUrl = (p) => {
 function naturalName(a, b) {
   return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN', { numeric: true, sensitivity: 'base' });
 }
+function fileSortOrder(f) {
+  if (!f || f.sort_order === null || f.sort_order === undefined || f.sort_order === '') return null;
+  const n = Number(f.sort_order);
+  return Number.isFinite(n) ? n : null;
+}
+/* 展厅里同一作品的图片顺序：优先上传/编辑界面调整的 sort_order，旧数据退回文件名自然排序 */
+function sortFilesInBatch(files) {
+  const anyOrder = (files || []).some((f) => fileSortOrder(f) != null);
+  return files.slice().sort((a, b) => {
+    const oa = fileSortOrder(a), ob = fileSortOrder(b);
+    if (anyOrder && (oa != null || ob != null)) {
+      if (oa == null) return 1;
+      if (ob == null) return -1;
+      if (oa !== ob) return oa - ob;
+    }
+    return naturalName(a, b) || ((a.id || 0) - (b.id || 0));
+  });
+}
 
 function buildHallData(raw) {
   const works = raw.works || [];
@@ -77,7 +95,7 @@ function buildHallData(raw) {
   const filesByBatch = {};
   files.forEach((f) => { (filesByBatch[f.batch_id] = filesByBatch[f.batch_id] || []).push(f); });
   // 同一作品里的文件名通常带 01/02/03 这样的编号，按文件名自然排序，别按上传时间打乱
-  Object.values(filesByBatch).forEach((arr) => arr.sort(naturalName));
+  Object.values(filesByBatch).forEach((arr) => sortFilesInBatch(arr).forEach((f, i) => { arr[i] = f; }));
   const fileById = new Map(files.map((f) => [f.id, f]));
   const profById = {}; profiles.forEach((p) => { profById[p.id] = p; });
   const repliesByPost = {};
@@ -124,7 +142,7 @@ async function fetchData() {
   if (OFFLINE) return buildHallData(HALL_OFFLINE.data || HALL_OFFLINE);
   const [works, files, profiles, posts, replies, workComments, likes, commentLikes] = await Promise.all([
     api('works?select=id,title,body,tags,shot_at,created_at,owner,batch_id,view_count,sort_at&is_hidden=eq.false&order=sort_at.desc,id.desc&limit=300'),
-    api('files?select=id,name,path,thumb_path,mime,size,batch_id,created_at&is_hidden=eq.false&order=created_at.asc&limit=1500'),
+    api('files?select=id,name,path,thumb_path,mime,size,batch_id,created_at,sort_order&is_hidden=eq.false&order=created_at.asc&limit=1500'),
     api('profiles?select=id,nickname,bio,avatar_url&limit=300'),
     api('posts?select=id,title,body,nickname,owner,created_at&is_hidden=eq.false&order=created_at.desc&limit=60'),
     api('replies?select=id,post_id,nickname,body,created_at&is_hidden=eq.false&order=created_at.asc&limit=2000').catch(() => []),
@@ -168,7 +186,7 @@ function persistOfflineLikes(data) {
 /* 一个作品里的图片：按文件名自然顺序（把 01、02、03 排对） */
 function imagesForWork(work, data) {
   if (!work || !work.batch_id) return [];
-  return (data.filesByBatch[work.batch_id] || []).filter(data.isImg).slice().sort(naturalName);
+  return sortFilesInBatch((data.filesByBatch[work.batch_id] || []).filter(data.isImg));
 }
 
 /* 《我们的摄影展》特有的顺序：版面 01→58，现场照放最后 */
@@ -860,6 +878,20 @@ function unitLimitWidth(unit) {
 }
 function unitLimit(unit) { return { w: unitLimitWidth(unit), h: UNIT_LIMIT_H, d: UNIT_LIMIT_D }; }
 
+/* 当前内容在单元局部坐标里的实际包围盒（含平面旋转） */
+function unitContentBounds(unit) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const it of unit.items) {
+    const rz = it.rz || 0, c = Math.abs(Math.cos(rz)), sn = Math.abs(Math.sin(rz));
+    const hw = (it.w * c + it.h * sn) / 2, hh = (it.w * sn + it.h * c) / 2;
+    minX = Math.min(minX, it.lx - hw); maxX = Math.max(maxX, it.lx + hw);
+    minY = Math.min(minY, it.ly - hh); maxY = Math.max(maxY, it.ly + hh);
+    minZ = Math.min(minZ, (it.lz || 0) - 0.02); maxZ = Math.max(maxZ, (it.lz || 0) + 0.02);
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { minX, maxX, minY, maxY, minZ, maxZ, w: maxX - minX, h: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+}
+
 /* 单元内容当前占多大（用来把单元限制在房间内，而不是用理论最大尺寸） */
 function unitContentHalf(unit) {
   let hw = 0, hd = 0;
@@ -1135,7 +1167,7 @@ function resolveSavedLayout(saved, works, data, allowance = authorHallAllowance(
       if (found) ordered.push(found);
     }
     units.push({
-      id: du.id, workId: du.workId, width: du.width,
+      id: du.id, workId: du.workId, width: numOr(su.width, du.width),
       x: numOr(su.x, du.x), z: numOr(su.z, du.z), rot: numOr(su.rot, 0),
       hostId: su.hostId || null, items: ordered,
     });
@@ -2773,6 +2805,8 @@ const ed = {
   savedPlan: null,
   transition: null,
   undoStack: [], redoStack: [], fieldUndo: null, pendingUndo: null, rev: 0,
+  // 看展/摆放：看展模式拖动只移视角，摆放模式才拖动物件
+  tool: 'view', clipboard: null, inner: null,
 };
 const cuKeys = new Set();
 const cuJoy = { active: false, id: null, x: 0, y: 0 };
@@ -2836,6 +2870,27 @@ function rebuildLineGeometry(rec) {
 }
 function rebuildBoardGeometry(rec) { syncBoardRec(rec); }
 
+function makeEditorUnitRec(unit) {
+  const data = state.data;
+  const work = data.works.find((w) => w.id === unit.workId);
+  if (!work) return null;
+  const rec = buildUnitGroup(unit, work, data, { mode: 'editor' });
+  ed.group.add(rec.group);
+  const lim = unitLimit(unit);
+  const outline = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(8, 5.5, 2.4)),
+    new THREE.LineBasicMaterial({ color: 0xffc26b, transparent: true, opacity: 0.85, depthTest: false })
+  );
+  outline.position.y = lim.h / 2;
+  outline.scale.set(lim.w / 8, lim.h / 5.5, lim.d / 2.4);
+  outline.visible = false; outline.renderOrder = 10;
+  rec.group.add(outline);
+  const r = { unit, work, group: rec.group, items: rec.items, outline };
+  ed.unitRecs.set(unit.id, r);
+  syncUnitGroup(r);
+  return r;
+}
+
 function createEditorRecs(layout) {
   ed.unitRecs = new Map(); ed.boardRecs = new Map(); ed.lineRecs = new Map(); ed.decoRecs = new Map(); ed.picks = [];
   ed.group = new THREE.Group();
@@ -2878,25 +2933,7 @@ function createEditorRecs(layout) {
     ed.decoRecs.set(o.id, { obj: o, group: built.group, picks: built.picks, outline });
   }
   // 作品单元
-  const data = state.data;
-  for (const unit of layout.units) {
-    const work = data.works.find((w) => w.id === unit.workId);
-    if (!work) continue;
-    const rec = buildUnitGroup(unit, work, data, { mode: 'editor' });
-    ed.group.add(rec.group);
-    const lim = unitLimit(unit);
-    const outline = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(8, 5.5, 2.4)),
-      new THREE.LineBasicMaterial({ color: 0xffc26b, transparent: true, opacity: 0.85, depthTest: false })
-    );
-    outline.position.y = lim.h / 2;
-    outline.scale.set(lim.w / 8, lim.h / 5.5, lim.d / 2.4);
-    outline.visible = false; outline.renderOrder = 10;
-    rec.group.add(outline);
-    const r = { unit, work, group: rec.group, items: rec.items, outline };
-    ed.unitRecs.set(unit.id, r);
-    syncUnitGroup(r);
-  }
+  for (const unit of layout.units) makeEditorUnitRec(unit);
   ed.itemOutline = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.PlaneGeometry(1.06, 1.06)),
     new THREE.LineBasicMaterial({ color: 0xffd28a, transparent: true, opacity: 1, depthTest: false })
@@ -3018,6 +3055,22 @@ function focusSelection() {
   if (!sel) { if (ed.viewMode === 'plan') frameRoom(); return; }
   const pt = selectionFocusPoint(sel);
   if (!pt) return;
+  if (ed.inner) {
+    if (sel.type === 'item') {
+      ed.target.set(pt.x, pt.y, pt.z);
+      const rec = ed.unitRecs.get(sel.unitId);
+      const it = rec && rec.items.find((x) => x.idx === sel.itemIdx);
+      if (it) {
+        const c = Math.abs(Math.cos(it.item.rz || 0)), sn = Math.abs(Math.sin(it.item.rz || 0));
+        const hw = (it.item.w * c + it.item.h * sn) / 2, hh = (it.item.w * sn + it.item.h * c) / 2;
+        const aspect = Math.max(0.2, camera.aspect || window.innerWidth / Math.max(1, window.innerHeight));
+        const vTan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+        ed.orbit.dist = clamp(Math.max((hw * 1.15) / (vTan * aspect), (hh * 1.15) / vTan) / 0.86 + 0.25, 1.2, 80);
+      }
+      updateOrbitCamera();
+    }
+    return;
+  }
   if (ed.viewMode === 'fly') {
     const dx = pt.x - ed.fly.x, dz = pt.z - ed.fly.z, dy = pt.y - ed.fly.y;
     ed.fly.yaw = Math.atan2(-dx, -dz);
@@ -3031,7 +3084,7 @@ function focusSelection() {
 }
 function refreshHighlights() {
   const sel = ed.selection;
-  for (const rec of ed.unitRecs.values()) rec.outline.visible = !!(sel && (sel.type === 'unit' || sel.type === 'item') && sel.unitId === rec.unit.id);
+  for (const rec of ed.unitRecs.values()) rec.outline.visible = !ed.inner && !!(sel && (sel.type === 'unit' || sel.type === 'item') && sel.unitId === rec.unit.id);
   for (const rec of ed.boardRecs.values()) rec.outline.visible = !!(sel && sel.type === 'board' && sel.objectId === rec.board.id);
   for (const rec of ed.decoRecs.values()) if (rec.outline) rec.outline.visible = !!(sel && sel.type === 'deco' && sel.objectId === rec.obj.id);
   for (const rec of ed.lineRecs.values()) {
@@ -3056,11 +3109,40 @@ function selectBoard(id) { setSelection({ type: 'board', objectId: id }); }
 function selectLine(id) { setSelection({ type: 'redline', objectId: id }); }
 function selectDeco(id) { setSelection({ type: 'deco', objectId: id }); }
 function clearSelection() { setSelection(null); }
+function selectByPick(pick) {
+  if (!pick) { clearSelection(); return; }
+  if (pick.type === 'item') {
+    if (ed.inner) selectItem(pick.unitId, pick.itemIdx);
+    else selectUnit(pick.unitId);
+  } else if (pick.type === 'board') selectBoard(pick.objectId);
+  else if (pick.type === 'redline') selectLine(pick.objectId);
+  else if (pick.type === 'deco') selectDeco(pick.objectId);
+}
 
 function rebuildChips() {
   const box = $('#cu-chips'); if (!box) return;
   box.replaceChildren();
   const sel = ed.selection;
+  if (ed.inner) {
+    const rec = ed.unitRecs.get(ed.inner.unitId);
+    if (!rec) { box.hidden = true; return; }
+    let imgN = 0;
+    rec.items.forEach((it) => {
+      const itm = it.item;
+      let label = '物件';
+      if (itm.kind === 'title') label = '标题牌';
+      else if (itm.kind === 'text') label = '文字牌';
+      else if (itm.kind === 'social') label = '互动牌';
+      else if (itm.kind === 'image') { imgN += 1; label = `图片 ${imgN}`; }
+      const b = h('button', {
+        class: 'cu-chip' + (sel && sel.type === 'item' && sel.unitId === ed.inner.unitId && sel.itemIdx === it.idx ? ' on' : ''),
+        type: 'button', onclick: () => selectItem(ed.inner.unitId, it.idx),
+      }, label);
+      box.append(b);
+    });
+    box.hidden = !box.children.length;
+    return;
+  }
   let bn = 0, ln = 0;
   for (const o of ed.layout.objects) {
     if (o.type === 'board') {
@@ -3129,14 +3211,268 @@ function selectionExists(sel) {
   if (sel.type === 'deco') return ed.decoRecs.has(sel.objectId);
   return sel.type === 'hallSettings' || sel.type === 'addfloor';
 }
+/* ================= 作品组的内部布局：单独把这一组拎出来排 ================= */
+function enterInnerMode(unitId, opts = {}) {
+  const rec = ed.unitRecs.get(unitId);
+  if (!rec) return false;
+  if (ed.inner) {
+    if (ed.inner.unitId === unitId) return true;
+    exitInnerMode();
+  }
+  const b = unitContentBounds(rec.unit);
+  if (!b) return false;
+  const prevView = opts.prevView || captureEditorView();
+  const prevTool = opts.prevTool != null ? opts.prevTool : ed.tool;
+  const prevTitle = opts.prevTitle != null ? opts.prevTitle : (($('#cu-title') && $('#cu-title').textContent) || '自主策展');
+  const hiddenRoot = [];
+  for (const c of sceneRoot.children) {
+    if (c === ed.group) continue;
+    hiddenRoot.push([c, c.visible]); c.visible = false;
+  }
+  const hiddenGroup = [];
+  for (const c of ed.group.children) {
+    if (c === rec.group) continue;
+    hiddenGroup.push([c, c.visible]); c.visible = false;
+  }
+  rec.group.visible = true;
+  const outlineWas = rec.outline.visible;
+  rec.outline.visible = false;
+  const margin = 1.3;
+  const backdrop = new THREE.Mesh(
+    new THREE.PlaneGeometry(Math.max(4, b.w + margin * 2), Math.max(3, b.h + margin * 2)),
+    new THREE.MeshBasicMaterial({ color: 0x7e7a73, fog: false, toneMapped: false }),
+  );
+  backdrop.position.set(b.cx, b.cy, b.minZ - 0.16);
+  rec.group.add(backdrop);
+  ed.inner = { unitId, prevView, prevTool, prevTitle, hiddenRoot, hiddenGroup, outlineWas, backdrop };
+  document.body.classList.add('cu-inner');
+  const back = $('#cu-back'), done = $('#cu-inner-done'), titleEl = $('#cu-title');
+  if (back) back.hidden = true;
+  if (done) done.hidden = false;
+  if (titleEl) titleEl.textContent = `内部布局 · 《${rec.work.title || '无题'}》`;
+  ed.orbit.yaw = rec.unit.rot; ed.orbit.pitch = 0;
+  const center = rec.group.localToWorld(new THREE.Vector3(b.cx, b.cy, 0));
+  ed.target.copy(center);
+  const aspect = Math.max(0.2, camera.aspect || window.innerWidth / Math.max(1, window.innerHeight));
+  const vTan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const fitW = (b.w / 2 + 0.9) / (vTan * aspect) / 0.86 + 0.35;
+  const fitH = (b.h / 2 + 0.9) / vTan / 0.86 + 0.35;
+  // 竖屏手机：宽横幅如果强行全部塞进宽度会小得看不清，改为按高度铺满，左右平移看其余部分；横屏/平板保持全景
+  const portraitWide = aspect < 0.85 && (b.w / Math.max(0.1, b.h)) > aspect * 1.15;
+  const dist = portraitWide
+    ? clamp((b.h / 2 + 0.9) / (vTan * 0.55) + 0.35, 1.4, 120)
+    : Math.max(fitW, fitH);
+  ed.orbit.dist = clamp(dist, 1.4, 120);
+  if (opts.innerView) {
+    if (Array.isArray(opts.innerView.target)) ed.target.fromArray(opts.innerView.target);
+    if (Number.isFinite(opts.innerView.dist)) ed.orbit.dist = clamp(opts.innerView.dist, 1.2, 120);
+  }
+  ed.viewMode = 'inner';
+  ed.tool = opts.tool === 'view' ? 'view' : 'move';
+  ed.selection = null;
+  if (opts.selection && opts.selection.type === 'item' && opts.selection.unitId === unitId &&
+      rec.items.some((it) => it.idx === opts.selection.itemIdx)) {
+    ed.selection = { type: 'item', unitId, itemIdx: opts.selection.itemIdx };
+  }
+  ed.transition = null; ed.fieldUndo = null; ed.pendingUndo = null;
+  refreshUI();
+  setStatus(editorModeHint());
+  return true;
+}
+
+function exitInnerMode(opts = {}) {
+  if (!ed.inner) return false;
+  const info = ed.inner;
+  if (info.backdrop) disposeObject3D(info.backdrop);
+  for (const [obj, vis] of info.hiddenRoot) obj.visible = vis;
+  for (const [obj, vis] of info.hiddenGroup) obj.visible = vis;
+  const rec = ed.unitRecs.get(info.unitId);
+  if (rec) rec.outline.visible = info.outlineWas;
+  ed.inner = null;
+  ed.tool = info.prevTool != null ? info.prevTool : 'view';
+  document.body.classList.remove('cu-inner');
+  const back = $('#cu-back'), done = $('#cu-inner-done'), titleEl = $('#cu-title');
+  if (back) back.hidden = false;
+  if (done) done.hidden = true;
+  if (titleEl && info.prevTitle != null) titleEl.textContent = info.prevTitle;
+  if (opts.remount) {
+    // 马上要重建场景，不需要恢复视角
+    return true;
+  }
+  if (info.prevView) applyEditorView(info.prevView); else if (ed.layout) frameRoom();
+  ed.selection = rec ? { type: 'unit', unitId: rec.unit.id } : null;
+  refreshUI();
+  setStatus(editorModeHint());
+  return true;
+}
+
+function unitMaxScale(unit) {
+  const b = unitContentBounds(unit);
+  if (!b) return 1;
+  let f = Infinity;
+  if (b.maxY > b.cy) f = Math.min(f, (WALL_H - 0.12 - b.cy) / (b.maxY - b.cy));
+  if (b.minY < b.cy) f = Math.min(f, (b.cy - 0.08) / (b.cy - b.minY));
+  const limW = unitLimitWidth(unit);
+  if (b.w > 0) f = Math.min(f, Math.max(1, limW / b.w));
+  return Math.max(1, f);
+}
+function scaleUnitGroup(rec, factor) {
+  if (!rec || ed.inner) return;
+  const b = unitContentBounds(rec.unit);
+  if (!b) return;
+  let f = factor;
+  if (f > 1) f = Math.min(f, unitMaxScale(rec.unit));
+  if (!(f > 0.1)) return;
+  if (Math.abs(f - 1) < 0.01) {
+    setStatus(factor > 1 ? '已经接近这一组能放大的上限了' : '已经缩到很小了');
+    return;
+  }
+  saveUndo('缩放作品组');
+  for (const it of rec.unit.items) {
+    it.lx = b.cx + (it.lx - b.cx) * f;
+    it.ly = b.cy + (it.ly - b.cy) * f;
+    it.w *= f; it.h *= f;
+  }
+  const p = clampUnitCenter(rec.unit, rec.unit.x, rec.unit.z);
+  rec.unit.x = p.x; rec.unit.z = p.z;
+  syncUnitGroup(rec);
+  markDirty();
+  buildInspector();
+  setStatus(`作品组已${f < 1 ? '缩小' : '放大'}（约 ${Math.round(f * 100)}%），碰到地面或天花板会自动停住。`);
+}
+function cutUnit(unitId) {
+  if (ed.inner) return;
+  const rec = ed.unitRecs.get(unitId);
+  if (!rec) return;
+  saveUndo('剪切作品组');
+  const title = rec.work.title || '作品组';
+  const copy = JSON.parse(JSON.stringify(rec.unit));
+  const unit = rec.unit;
+  const originalIndex = ed.layout.units.indexOf(unit);
+  ed.layout.units = ed.layout.units.filter((u) => u !== unit);
+  ed.picks = ed.picks.filter((o) => {
+    const p = o.userData && o.userData.pick;
+    return !(p && p.type === 'item' && p.unitId === unit.id);
+  });
+  if (ed.itemOutline.parent) ed.itemOutline.parent.remove(ed.itemOutline);
+  ed.itemOutline.visible = false;
+  for (const it of rec.items) {
+    if (!it.panelRec) continue;
+    const i = state.panels.indexOf(it.panelRec);
+    if (i >= 0) state.panels.splice(i, 1);
+    for (const k of ['farTex', 'midTex', 'fullTex']) {
+      if (it.panelRec[k] && it.panelRec[k].dispose) it.panelRec[k].dispose();
+      it.panelRec[k] = null;
+    }
+  }
+  disposeObject3D(rec.group);
+  ed.unitRecs.delete(unit.id);
+  if (ed.selection && ed.selection.unitId === unit.id) ed.selection = null;
+  ed.clipboard = { unit: copy, title, workId: unit.workId, index: originalIndex };
+  refreshClipUI();
+  refreshUI();
+  markDirty();
+  setStatus(`已剪切《${title}》。把视角移到想要的位置，再点上方「粘贴到此处」或「恢复原位」。`);
+}
+function pasteAnchor() {
+  if (ed.viewMode === 'fly') {
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    return { x: ed.fly.x + dir.x * 3, z: ed.fly.z + dir.z * 3 };
+  }
+  return { x: ed.target.x, z: ed.target.z };
+}
+function pasteUnit() {
+  if (ed.inner || !ed.clipboard) return;
+  const clip = ed.clipboard;
+  if (!clip.unit || !state.data.works.some((w) => w.id === clip.unit.workId)) {
+    ed.clipboard = null; refreshClipUI(); refreshUI();
+    setStatus('这组作品已经不在数据里了，不能再粘贴');
+    return;
+  }
+  if (ed.layout.units.some((u) => u.workId === clip.unit.workId)) {
+    setStatus('这组作品已经在展厅里了；如果刚撤销过剪切，请重新剪切一次再粘贴。');
+    return;
+  }
+  saveUndo('粘贴作品组');
+  const unit = JSON.parse(JSON.stringify(clip.unit));
+  unit.id = uid('u');
+  unit.hostId = null;
+  const a = pasteAnchor();
+  const pos = clampUnitCenter(unit, a.x, a.z);
+  unit.x = pos.x; unit.z = pos.z;
+  ed.layout.units.push(unit);
+  makeEditorUnitRec(unit);
+  ed.clipboard = null;
+  ed.tool = 'move';
+  ed.selection = { type: 'unit', unitId: unit.id };
+  refreshClipUI();
+  refreshUI();
+  markDirty();
+  setStatus(`已把《${clip.title}》放到当前视角；现在可以直接拖到想要的位置。`);
+}
+function cancelClipboard() {
+  if (!ed.clipboard) return;
+  ed.clipboard = null;
+  refreshClipUI();
+  refreshUI();
+  setStatus('已放弃粘贴；这组仍保持剪切后的删除状态，想找回可用顶部撤销。');
+}
+function restoreClipboardUnit() {
+  if (ed.inner || !ed.clipboard) return;
+  const clip = ed.clipboard;
+  if (!clip.unit || !state.data.works.some((w) => w.id === clip.unit.workId)) {
+    ed.clipboard = null; refreshClipUI(); refreshUI(); setStatus('这组作品已经不在数据里了，无法恢复'); return;
+  }
+  if (ed.layout.units.some((u) => u.workId === clip.unit.workId)) {
+    setStatus('这组作品已经在展厅里了；如果刚撤销过剪切，请重新剪切一次再恢复。');
+    return;
+  }
+  saveUndo('恢复剪切的作品组');
+  const unit = JSON.parse(JSON.stringify(clip.unit));
+  if (ed.layout.units.some((u) => u.id === unit.id)) unit.id = uid('u');
+  if (unit.hostId && !ed.boardRecs.has(unit.hostId)) unit.hostId = null;
+  const pos = clampUnitCenter(unit, unit.x, unit.z);
+  unit.x = pos.x; unit.z = pos.z;
+  const at = Math.min(clip.index == null ? ed.layout.units.length : clip.index, ed.layout.units.length);
+  ed.layout.units.splice(at, 0, unit);
+  makeEditorUnitRec(unit);
+  ed.clipboard = null;
+  ed.selection = { type: 'unit', unitId: unit.id };
+  refreshClipUI();
+  refreshUI();
+  markDirty();
+  setStatus(`已把《${clip.title}》恢复原位。`);
+}
+
 function restoreLayoutSnapshot(snap) {
+  const inner = ed.inner ? {
+    unitId: ed.inner.unitId,
+    tool: ed.tool,
+    selection: ed.selection,
+    innerView: { target: [ed.target.x, ed.target.y, ed.target.z], dist: ed.orbit.dist },
+    hallView: ed.inner.prevView,
+    hallTool: ed.inner.prevTool,
+    hallTitle: ed.inner.prevTitle,
+  } : null;
   const prevSel = ed.selection;
-  const prevView = captureEditorView();
+  const prevView = inner ? inner.hallView : captureEditorView();
+  if (inner) exitInnerMode({ remount: true });
   ed.transition = null;
   ed.fieldUndo = null;
   ed.pendingUndo = null;
   ed.layout = JSON.parse(snap);
-  mountEditorLayout(ed.layout, { keepView: prevView, selection: prevSel });
+  mountEditorLayout(ed.layout, { keepView: prevView, selection: inner ? null : prevSel });
+  if (inner && ed.unitRecs.has(inner.unitId)) {
+    enterInnerMode(inner.unitId, {
+      prevView: inner.hallView, prevTool: inner.hallTool, prevTitle: inner.hallTitle,
+      tool: inner.tool, innerView: inner.innerView, selection: inner.selection,
+    });
+  }
+  if (ed.clipboard && ed.layout.units.some((u) => u.workId === ed.clipboard.workId)) {
+    ed.clipboard = null;
+    refreshClipUI();
+  }
   markDirty();
 }
 function undoStep() {
@@ -3186,8 +3522,21 @@ function buildInspector() {
   if (sel.type === 'unit') {
     const rec = ed.unitRecs.get(sel.unitId); if (!rec) return;
     const u = rec.unit, lim = unitLimit(u);
-    add(head(`作品单元 · 《${rec.work.title || '无题'}》`, focusBtn));
-    add(h('p', { class: 'cu-hint' }, '拖动画面里的作品可以整体移动这个单元。轻点任意一张图，可以单独调整它的位置、大小和角度。'));
+    add(head(`作品组 · 《${rec.work.title || '无题'}》`, focusBtn));
+    add(h('div', { class: 'cu-row' },
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => enterInnerMode(u.id) }, '调整内部布局'),
+      h('button', { class: 'cu-btn', type: 'button', onclick: () => cutUnit(u.id) }, '剪切'),
+    ));
+    add(h('p', { class: 'cu-hint' }, '看展模式点选这组不会挪动它；要挪整组，切到顶部「摆放」再拖。点「调整内部布局」可以单独排这一组里的照片、标题和文字，不会碰到别的组。'));
+    const cb = unitContentBounds(u);
+    if (cb) {
+      add(h('div', { class: 'cu-row' },
+        h('button', { class: 'cu-btn', type: 'button', onclick: () => scaleUnitGroup(rec, 0.92) }, '整组缩小'),
+        h('button', { class: 'cu-btn', type: 'button', onclick: () => scaleUnitGroup(rec, 1.08) }, '整组放大'),
+        h('span', { class: 'cu-scale-read' }, `当前内容 宽 ${fmtNum(cb.w, 1)}m · 高 ${fmtNum(cb.h, 1)}m`),
+      ));
+      add(h('p', { class: 'cu-hint' }, '整组缩放以内容中心为轴，每次约 8%；碰到地面或天花板时会自动停住。'));
+    }
     add(h('div', { class: 'cu-fields' },
       numField('位置 X', u.x, -ed.layout.lx / 2, ed.layout.lx / 2, 0.1, 'm', (v) => { const p = clampUnitCenter(u, v, u.z); u.x = p.x; u.hostId = null; syncUnitGroup(rec); markDirty(); }),
       numField('位置 Z', u.z, -ed.layout.lz / 2, ed.layout.lz / 2, 0.1, 'm', (v) => { const p = clampUnitCenter(u, u.x, v); u.z = p.z; u.hostId = null; syncUnitGroup(rec); markDirty(); }),
@@ -3195,6 +3544,7 @@ function buildInspector() {
     ));
     add(h('p', { class: 'cu-hint' }, `单元范围：宽 ${fmtNum(lim.w, 1)}m × 高 ${lim.h}m × 深 ${lim.d}m（随作品内容多少而定）`));
     const btns = h('div', { class: 'cu-row' },
+      ed.tool === 'view' ? h('button', { class: 'cu-btn', type: 'button', onclick: () => { setTool('move'); } }, '切到摆放') : null,
       h('button', { class: 'cu-btn', type: 'button', onclick: () => { snapUnitToNearestBoard(rec); } }, '贴到最近展板'),
     );
     add(btns);
@@ -3206,9 +3556,13 @@ function buildInspector() {
     const it = rec.items.find((x) => x.idx === sel.itemIdx); if (!it) return;
     const item = it.item, u = rec.unit, lim = unitLimit(u);
     const what = item.kind === 'title' ? '标题牌' : item.kind === 'text' ? '文字牌' : item.kind === 'social' ? '互动牌' : '图片';
-    add(head(`${what} · 《${rec.work.title || '无题'}》`,
-      back('← 整体单元', () => selectUnit(u.id)), focusBtn));
-    add(h('p', { class: 'cu-hint' }, '拖动这张画面可以移动它；下面的滑杆可以调大小、平面旋转和朝向。'));
+    const headExtra = [];
+    if (!ed.inner) headExtra.push(back('← 整体单元', () => selectUnit(u.id)));
+    headExtra.push(focusBtn);
+    add(head(`${what} · 《${rec.work.title || '无题'}》`, ...headExtra));
+    add(h('p', { class: 'cu-hint' }, ed.tool === 'move'
+      ? '拖动这张画面可以移动它；下面的滑杆可以调大小、平面旋转和朝向。'
+      : '看展模式下拖动只移动视角；切到顶部「摆放」后才能拖这张画面。下面的滑杆现在也能直接调位置、大小和角度。'));
     const ratio = item.w / item.h;
     const setW = (w) => {
       let nw = clamp(w, 0.35, Math.min(6.5, lim.w));
@@ -3404,6 +3758,8 @@ function refreshUI() {
   rebuildChips();
   refreshHighlights();
   refreshUndoUI();
+  refreshModeUI();
+  refreshClipUI();
   refreshViewUI();
 }
 
@@ -3764,7 +4120,7 @@ function serializeObject(o) {
 }
 function serializeLayout() {
   const units = ed.layout.units.map((u) => ({
-    id: u.id, workId: u.workId, x: r3(u.x), z: r3(u.z), rot: r3(u.rot), hostId: u.hostId || null,
+    id: u.id, workId: u.workId, width: r3(u.width || 4), x: r3(u.x), z: r3(u.z), rot: r3(u.rot), hostId: u.hostId || null,
     items: u.items.map((it) => ({ kind: it.kind, workId: it.workId, fileId: it.fileId, lx: r3(it.lx), ly: r3(it.ly), lz: r3(it.lz), w: r3(it.w), h: r3(it.h), rz: r3(it.rz || 0), ry: r3(it.ry || 0) })),
   }));
   return { v: 1, lx: r3(ed.layout.lx), lz: r3(ed.layout.lz), style: normalizeStyle(ed.layout.style), units, objects: ed.layout.objects.map(serializeObject) };
@@ -3809,6 +4165,12 @@ function rayFromEvent(e) {
 }
 function pickEditor(e) {
   const rc = rayFromEvent(e);
+  if (ed.inner) {
+    const rec = ed.unitRecs.get(ed.inner.unitId);
+    if (!rec) return null;
+    const hits = rc.intersectObjects(rec.items.map((it) => it.mesh), false);
+    return hits.length ? hits[0] : null;
+  }
   const hits = rc.intersectObjects(ed.picks, false);
   return hits.length ? hits[0] : null;
 }
@@ -3863,10 +4225,42 @@ function frameRoom() {
 }
 function editorModeHint() {
   const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  if (ed.viewMode === 'fly') {
-    return coarse ? '展厅内：拖动看四周 · 左下摇杆移动 · 右侧升/降' : '展厅内：拖动空白处看四周 · WASD 移动 · 空格升 · Shift 降 · Ctrl 加速 · F 俯视';
+  if (ed.inner) {
+    if (ed.tool === 'move') {
+      return coarse ? '内部布局 · 摆放：拖动排位 · 空白平移 · 双指缩放' : '内部布局 · 摆放：拖动画面排位 · 空白处平移 · 滚轮缩放 · Esc 返回';
+    }
+    return coarse ? '内部布局 · 看展：拖动平移 · 双指缩放 · 点选画面' : '内部布局 · 看展：拖动平移 · 滚轮缩放 · 点选画面 · 切到「摆放」拖动';
   }
-  return coarse ? '俯视：拖动平移 · 双指缩放 · 点「走进展厅」下去' : '俯视：拖动空白处平移 · 滚轮缩放 · 点「走进展厅」下去 · F 切换';
+  if (ed.viewMode === 'fly') {
+    if (ed.tool === 'move') {
+      return coarse ? '展厅内 · 摆放：拖动物件 · 空白看四周' : '展厅内 · 摆放：拖动物件/展板 · 空白处看四周 · WASD 移动';
+    }
+    return coarse ? '展厅内 · 看展：拖动看四周 · 摇杆移动' : '展厅内 · 看展：拖动看四周 · WASD 移动 · 空格升 · Shift 降 · F 俯视';
+  }
+  if (ed.tool === 'move') {
+    return coarse ? '俯视 · 摆放：拖动作品组/展板/线条 · 双指缩放' : '俯视 · 摆放：拖动作品组/展板/线条 · 空白处平移 · 滚轮缩放';
+  }
+  return coarse ? '俯视 · 看展：拖动只移视角 · 双指缩放 · 点选作品' : '俯视 · 看展：拖动只移动视角 · 滚轮缩放 · 点选作品 · 切到上方「摆放」拖物';
+}
+function refreshModeUI() {
+  const body = document.body;
+  if (body) body.classList.toggle('cu-move', ed.tool === 'move');
+  const viewBtn = $('#cu-tool-view'), moveBtn = $('#cu-tool-move');
+  if (viewBtn) { viewBtn.classList.toggle('on', ed.tool !== 'move'); viewBtn.setAttribute('aria-pressed', ed.tool !== 'move' ? 'true' : 'false'); }
+  if (moveBtn) { moveBtn.classList.toggle('on', ed.tool === 'move'); moveBtn.setAttribute('aria-pressed', ed.tool === 'move' ? 'true' : 'false'); }
+}
+function setTool(tool, opts = {}) {
+  ed.tool = tool === 'move' ? 'move' : 'view';
+  if (!opts.silent) setStatus(editorModeHint());
+  refreshUI();
+}
+function refreshClipUI() {
+  const bar = $('#cu-clipbar'), txt = $('#cu-clip-text');
+  if (!bar) return;
+  const has = !!ed.clipboard;
+  bar.hidden = !has;
+  document.body.classList.toggle('has-clip', has);
+  if (has && txt) txt.textContent = `已剪切《${(ed.clipboard.title || '作品组')}》· 移到目标位置`;
 }
 function refreshViewUI() {
   const viewBtn = $('#cu-view');
@@ -3922,7 +4316,7 @@ function startViewTransition(fromPos, fromAim, toPos, toAim, done) {
   refreshViewUI();
 }
 function enterFlyView() {
-  if (ed.transition || ed.viewMode !== 'plan') return;
+  if (ed.inner || ed.transition || ed.viewMode !== 'plan') return;
   updateOrbitCamera();
   const yaw = ed.orbit.yaw;
   ed.savedPlan = { target: [ed.target.x, ed.target.y, ed.target.z], orbit: { ...ed.orbit } };
@@ -3941,7 +4335,7 @@ function enterFlyView() {
   });
 }
 function returnToPlanView() {
-  if (ed.transition || ed.viewMode !== 'fly') return;
+  if (ed.inner || ed.transition || ed.viewMode !== 'fly') return;
   if (!ed.savedPlan) { frameRoom(); refreshUI(); return; }
   const target = new THREE.Vector3().fromArray(ed.savedPlan.target);
   const orbit = { ...ed.savedPlan.orbit };
@@ -3966,7 +4360,7 @@ function returnToPlanView() {
   });
 }
 function toggleEditorView() {
-  if (ed.transition) return;
+  if (ed.inner || ed.transition) return;
   if (ed.viewMode === 'plan') enterFlyView(); else returnToPlanView();
 }
 function stepFly(dt) {
@@ -4015,6 +4409,71 @@ function dragStartItem(e, rec, itemIdx) {
   if (!rc.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(normal, world), hit)) return null;
   return { plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, world), grab: world.clone().sub(hit) };
 }
+function startCameraDrag(e) {
+  if (ed.inner) { ed.press.cam = { mode: 'inner' }; return; }
+  if (ed.viewMode === 'plan') {
+    const hit0 = groundHit(e);
+    ed.press.cam = { mode: 'pan', tx: ed.target.x, tz: ed.target.z, gx: hit0 ? hit0.x : null, gz: hit0 ? hit0.z : null };
+  } else {
+    ed.press.cam = { mode: 'look' };
+  }
+}
+function beginObjectDrag(e, p) {
+  if (!p) return false;
+  if (ed.inner) {
+    if (p.type !== 'item') return false;
+    const rec = ed.unitRecs.get(p.unitId);
+    if (!rec) return true;
+    selectItem(p.unitId, p.itemIdx);
+    const g = dragStartItem(e, rec, p.itemIdx);
+    if (g) { ed.drag = { kind: 'item', unitId: p.unitId, itemIdx: p.itemIdx, plane: g.plane, grab: g.grab }; ed.pendingUndo = captureLayoutSnapshot(); }
+    return true;
+  }
+  if (p.type === 'item') {
+    const rec = ed.unitRecs.get(p.unitId);
+    if (!rec) return true;
+    selectUnit(p.unitId);
+    const g = dragStartGround(e, rec.unit.x, rec.unit.z);
+    if (g) { ed.drag = { kind: 'unit', unitId: p.unitId, gx: g.x, gz: g.z }; ed.pendingUndo = captureLayoutSnapshot(); }
+    return true;
+  }
+  if (p.type === 'board') {
+    const rec = ed.boardRecs.get(p.objectId);
+    if (!rec) return true;
+    selectBoard(p.objectId);
+    const g = dragStartGround(e, rec.board.x, rec.board.z);
+    if (g) { ed.drag = { kind: 'board', objectId: p.objectId, gx: g.x, gz: g.z }; ed.pendingUndo = captureLayoutSnapshot(); }
+    return true;
+  }
+  if (p.type === 'redline') {
+    const rec = ed.lineRecs.get(p.objectId);
+    if (!rec) return true;
+    selectLine(p.objectId);
+    const g = dragStartGround(e, rec.obj.x, rec.obj.z);
+    if (g) { ed.drag = { kind: 'redline', objectId: p.objectId, gx: g.x, gz: g.z }; ed.pendingUndo = captureLayoutSnapshot(); }
+    return true;
+  }
+  if (p.type === 'deco') {
+    const rec = ed.decoRecs.get(p.objectId);
+    if (!rec) return true;
+    selectDeco(p.objectId);
+    const g = dragStartGround(e, rec.obj.x, rec.obj.z);
+    if (g) { ed.drag = { kind: 'deco', objectId: p.objectId, gx: g.x, gz: g.z }; ed.pendingUndo = captureLayoutSnapshot(); }
+    return true;
+  }
+  return false;
+}
+function panInnerByPixels(dx, dy) {
+  if (!ed.inner) return;
+  const fov = THREE.MathUtils.degToRad(camera.fov);
+  const perPx = (2 * ed.orbit.dist * Math.tan(fov / 2)) / Math.max(1, window.innerHeight);
+  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+  ed.target.addScaledVector(right, -dx * perPx);
+  ed.target.addScaledVector(up, dy * perPx);
+  updateOrbitCamera();
+}
+
 function onCurateDown(e) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (ed.transition) return;
@@ -4027,65 +4486,23 @@ function onCurateDown(e) {
   if (ed.pointers.size === 2) {
     const [a, b] = [...ed.pointers.values()];
     ed.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
-    ed.press = null; ed.drag = null;
+    ed.press = null;
+    ed.drag = null;
+    ed.pendingUndo = null;
     return;
   }
   if (ed.pointers.size > 2) return;
-  const rect = canvas.getBoundingClientRect();
   const hit = pickEditor(e);
-  ed.press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, hit, drillItem: null, cam: null };
-  if (hit) {
-    const p = hit.object.userData.pick;
-    if (p.type === 'item') {
-      const sel = ed.selection;
-      let kind = 'unit';
-      if (sel && sel.type === 'item' && sel.unitId === p.unitId) {
-        if (sel.itemIdx !== p.itemIdx) selectItem(p.unitId, p.itemIdx);
-        kind = 'item';
-      } else if (sel && sel.type === 'unit' && sel.unitId === p.unitId) {
-        kind = 'unit'; ed.press.drillItem = p.itemIdx;
-      } else {
-        selectUnit(p.unitId); kind = 'unit';
-      }
-      const rec = ed.unitRecs.get(p.unitId);
-      if (!rec) { ed.press = null; return; }
-      if (kind === 'item') {
-        const g = dragStartItem(e, rec, p.itemIdx);
-        if (g) { ed.drag = { kind: 'item', unitId: p.unitId, itemIdx: p.itemIdx, plane: g.plane, grab: g.grab }; ed.pendingUndo = captureLayoutSnapshot(); }
-      } else {
-        const g = dragStartGround(e, rec.unit.x, rec.unit.z);
-        if (g) { ed.drag = { kind: 'unit', unitId: p.unitId, gx: g.x, gz: g.z }; ed.pendingUndo = captureLayoutSnapshot(); }
-      }
-      return;
-    }
-    if (p.type === 'board') {
-      const rec = ed.boardRecs.get(p.objectId); if (!rec) { ed.press = null; return; }
-      selectBoard(p.objectId);
-      const g = dragStartGround(e, rec.board.x, rec.board.z);
-      if (g) { ed.drag = { kind: 'board', objectId: p.objectId, gx: g.x, gz: g.z }; ed.pendingUndo = captureLayoutSnapshot(); }
-      return;
-    }
-    if (p.type === 'redline') {
-      const rec = ed.lineRecs.get(p.objectId); if (!rec) { ed.press = null; return; }
-      selectLine(p.objectId);
-      const g = dragStartGround(e, rec.obj.x, rec.obj.z);
-      if (g) { ed.drag = { kind: 'redline', objectId: p.objectId, gx: g.x, gz: g.z }; ed.pendingUndo = captureLayoutSnapshot(); }
-      return;
-    }
-    if (p.type === 'deco') {
-      const rec = ed.decoRecs.get(p.objectId); if (!rec) { ed.press = null; return; }
-      selectDeco(p.objectId);
-      const g = dragStartGround(e, rec.obj.x, rec.obj.z);
-      if (g) { ed.drag = { kind: 'deco', objectId: p.objectId, gx: g.x, gz: g.z }; ed.pendingUndo = captureLayoutSnapshot(); }
-      return;
-    }
+  const pick = hit && hit.object && hit.object.userData ? hit.object.userData.pick : null;
+  ed.press = {
+    id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, hit, pick,
+    tool: ed.tool, inner: !!ed.inner, cam: null,
+  };
+  // 摆放模式：按在物件上才拖动物件；看展模式：按在任何地方都是移视角
+  if (ed.tool === 'move' && pick) {
+    if (beginObjectDrag(e, pick)) return;
   }
-  if (ed.viewMode === 'plan') {
-    const hit0 = groundHit(e);
-    ed.press.cam = { mode: 'pan', tx: ed.target.x, tz: ed.target.z, gx: hit0 ? hit0.x : null, gz: hit0 ? hit0.z : null };
-  } else {
-    ed.press.cam = { mode: 'look' };
-  }
+  startCameraDrag(e);
 }
 function onCurateMove(e) {
   if (!ed.pointers.has(e.pointerId)) return;
@@ -4095,7 +4512,12 @@ function onCurateMove(e) {
     const [a, b] = [...ed.pointers.values()];
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    if (ed.viewMode === 'plan') {
+    if (ed.inner) {
+      if (ed.pinch.dist > 0) ed.orbit.dist = clamp(ed.orbit.dist * ed.pinch.dist / Math.max(1, dist), 1.2, 80);
+      const dx = mid.x - ed.pinch.mid.x, dy = mid.y - ed.pinch.mid.y;
+      if (dx || dy) panInnerByPixels(dx, dy);
+      updateOrbitCamera();
+    } else if (ed.viewMode === 'plan') {
       if (ed.pinch.dist > 0) ed.orbit.dist = clamp(ed.orbit.dist * ed.pinch.dist / Math.max(1, dist), 3, 160);
       const dx = mid.x - ed.pinch.mid.x, dy = mid.y - ed.pinch.mid.y;
       if (dx || dy) {
@@ -4115,7 +4537,7 @@ function onCurateMove(e) {
     return;
   }
   if (ed.press && ed.press.id === e.pointerId) {
-    if (!ed.press.moved && Math.hypot(e.clientX - ed.press.x, e.clientY - ed.press.y) > 4) ed.press.moved = true;
+    if (!ed.press.moved && Math.hypot(e.clientX - ed.press.x, e.clientY - ed.press.y) > 5) ed.press.moved = true;
     if (!ed.press.moved) return;
   }
   if (ed.drag) {
@@ -4167,7 +4589,11 @@ function onCurateMove(e) {
     return;
   }
   if (ed.press && ed.press.cam && ed.press.moved) {
-    if (ed.press.cam.mode === 'pan' && ed.viewMode === 'plan') {
+    if (ed.press.cam.mode === 'inner' && ed.inner) {
+      const dx = e.clientX - ed.press.x, dy = e.clientY - ed.press.y;
+      panInnerByPixels(dx, dy);
+      ed.press.x = e.clientX; ed.press.y = e.clientY;
+    } else if (ed.press.cam.mode === 'pan' && ed.viewMode === 'plan') {
       const hit = groundHit(e);
       if (hit && ed.press.cam.gx != null) {
         ed.target.x = clamp(ed.press.cam.tx + (ed.press.cam.gx - hit.x), -ed.layout.lx / 2, ed.layout.lx / 2);
@@ -4190,13 +4616,12 @@ function onCurateUp(e) {
   if (ed.pointers.size < 2) ed.pinch = null;
   if (p) {
     if (!p.moved) {
-      if (p.drillItem != null) selectItem(p.hit.object.userData.pick.unitId, p.drillItem);
-      else if (p.cam) clearSelection();
-    } else {
-      if (ed.drag) {
-        if (ed.drag.kind === 'unit' || ed.drag.kind === 'board' || ed.drag.kind === 'redline' || ed.drag.kind === 'deco' || ed.drag.kind === 'item') markDirty();
-        buildInspector();
-      }
+      if (p.tool === 'view' && p.pick) selectByPick(p.pick);
+      else if (!p.pick) clearSelection();
+      // 摆放模式下按在物件上时，按下那一刻已经选中了它
+    } else if (ed.drag && (p.tool === 'move' || p.inner)) {
+      markDirty();
+      buildInspector();
     }
     ed.press = null;
   }
@@ -4205,7 +4630,12 @@ function onCurateUp(e) {
 }
 function onCurateWheel(e) {
   e.preventDefault();
-  if (ed.transition || ed.viewMode !== 'plan') return;
+  if (ed.transition) return;
+  if (ed.inner) {
+    ed.orbit.dist = clamp(ed.orbit.dist * (1 + e.deltaY * 0.0012), 1.2, 80);
+    return;
+  }
+  if (ed.viewMode !== 'plan') return;
   ed.orbit.dist = clamp(ed.orbit.dist * (1 + e.deltaY * 0.0012), 3, 160);
 }
 
@@ -4390,6 +4820,12 @@ if (enterBtn) enterBtn.addEventListener('click', () => {
 function bindCurateUI() {
   if (!CURATE) return;
   $('#cu-save').addEventListener('click', () => saveNow(true));
+  $('#cu-inner-done')?.addEventListener('click', () => exitInnerMode());
+  $('#cu-paste')?.addEventListener('click', pasteUnit);
+  $('#cu-clip-cancel')?.addEventListener('click', cancelClipboard);
+  $('#cu-clip-restore')?.addEventListener('click', restoreClipboardUnit);
+  $('#cu-tool-view')?.addEventListener('click', () => setTool('view'));
+  $('#cu-tool-move')?.addEventListener('click', () => setTool('move'));
   $('#cu-undo')?.addEventListener('click', undoStep);
   $('#cu-redo')?.addEventListener('click', redoStep);
   $('#cu-view')?.addEventListener('click', toggleEditorView);
@@ -4403,6 +4839,7 @@ function bindCurateUI() {
   $('#cu-frame').addEventListener('click', () => { if (ed.viewMode === 'fly') { returnToPlanView(); } else { frameRoom(); refreshUI(); setStatus(editorModeHint()); } });
   $('#cu-back').addEventListener('click', async (e) => {
     e.preventDefault();
+    if (ed.inner) { exitInnerMode(); return; }
     if (ed.dirty) await saveNow(true);
     location.href = '../#/me';
   });
@@ -4475,7 +4912,10 @@ function bindCurateUI() {
     if (mod && e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) redoStep(); else undoStep(); return; }
     if (mod && e.code === 'KeyY') { e.preventDefault(); redoStep(); return; }
     if (mod || e.altKey) return;
-    if (e.code === 'KeyF') { if (!e.repeat) { e.preventDefault(); toggleEditorView(); } return; }
+    if (e.code === 'KeyH') { e.preventDefault(); setTool('view'); return; }
+    if (e.code === 'KeyV') { e.preventDefault(); setTool('move'); return; }
+    if (e.code === 'Escape') { if (ed.inner) { e.preventDefault(); exitInnerMode(); } return; }
+    if (e.code === 'KeyF') { if (!e.repeat) { e.preventDefault(); if (!ed.inner) toggleEditorView(); } return; }
     if (ed.viewMode === 'fly' && moveKeys.has(e.code)) {
       if (e.code === 'Space') e.preventDefault();
       cuKeys.add(e.code);
@@ -4487,7 +4927,7 @@ function bindCurateUI() {
 bindCurateUI();
 
 /* 调试与测试用的小把手（不影响正常使用） */
-window.__hall = { state, player, camera, renderer, scene, teleportTo, teleportToWork, teleportToRoom, openWorkViewer, openViewer, ed, canvas };
+window.__hall = { state, player, camera, renderer, scene, teleportTo, teleportToWork, teleportToRoom, openWorkViewer, openViewer, ed, canvas, selectUnit, selectItem, enterInnerMode, exitInnerMode, cutUnit, pasteUnit, restoreClipboardUnit, scaleUnitGroup, refreshUI, setTool, captureLayoutSnapshot };
 
 start().catch((e) => {
   if (CURATE) { failCurate('展厅加载失败：' + (e && e.message || e)); return; }

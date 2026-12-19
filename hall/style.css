@@ -118,7 +118,7 @@ body.curate #vignette { opacity: .55; }
 .cu-back:hover { color: #fff; border-color: rgba(255,255,255,.3); }
 .cu-title { flex: 1; min-width: 0; font-family: var(--serif); font-size: 15px; letter-spacing: .06em; color: #f6efe2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cu-save { flex: none; border: 0; border-radius: 999px; padding: 9px 18px; background: linear-gradient(160deg, #f6efe2, #e4d9c3); color: #241c14; font-weight: 600; font-size: 13px; letter-spacing: .08em; }
-.cu-status { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 56px); left: 50%; transform: translateX(-50%); z-index: 24; max-width: 92vw; padding: 5px 14px; border-radius: 999px; background: rgba(13,11,9,.55); color: rgba(255,255,255,.6); font-size: 11px; letter-spacing: .03em; text-align: center; pointer-events: none; }
+.cu-status { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 56px); left: 50%; transform: translateX(-50%); z-index: 24; max-width: 92vw; padding: 5px 14px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(13,11,9,.55); color: rgba(255,255,255,.6); font-size: 11px; letter-spacing: .03em; text-align: center; pointer-events: none; }
 .cu-chips { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 84px); left: 0; right: 0; z-index: 24; display: flex; gap: 6px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
 .cu-chips::-webkit-scrollbar { display: none; }
 .cu-chip { flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; background: rgba(15,12,9,.55); color: #efe6d6; font-size: 12px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
@@ -325,3 +325,36 @@ body { background: #e9e7e2; color: #151515; }
   .cu-fly-joy, .cu-fly-alt { top: 23vh; }
   .cu-inspector { max-height: 33vh; }
 }
+
+/* ================= 看展/摆放模式、内部布局、组剪贴板 ================= */
+.cu-mode-switch { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid rgba(0, 0, 0, .14); border-radius: 999px; background: rgba(255, 255, 255, .68); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.cu-mode-switch button { border: 0; border-radius: 999px; padding: 6px 10px; background: transparent; color: #555; font-size: 12px; line-height: 1.1; letter-spacing: .04em; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.cu-mode-switch button.on { background: #151515; color: #fff; font-weight: 600; }
+.cu-clipbar { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 56px); left: 50%; transform: translateX(-50%); z-index: 27; display: flex; align-items: center; gap: 8px; max-width: 94vw; padding: 5px 6px 5px 14px; border: 1px solid rgba(0, 0, 0, .12); border-radius: 999px; background: rgba(255, 255, 255, .94); color: #222; font-size: 12px; box-shadow: 0 10px 26px rgba(0, 0, 0, .12); }
+.cu-clipbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cu-clip-btn { flex: none; border: 1px solid rgba(0, 0, 0, .14); border-radius: 999px; padding: 6px 11px; background: #fff; color: #151515; font-size: 12px; }
+.cu-clip-paste { background: #151515; border-color: #151515; color: #fff; }
+body.has-clip:not(.cu-inner) #cu-status { opacity: 0; }
+body.has-clip:not(.cu-inner) #cu-chips { display: none !important; }
+body.cu-inner #cu-clipbar { display: none !important; }
+body.cu-inner .cu-tools { display: none; }
+body.cu-inner .cu-fly-ui { display: none !important; }
+body.cu-inner .cu-panel { padding-top: 0; }
+@media (max-width: 640px) {
+  .cu-top { gap: 6px; padding-left: 8px; padding-right: 8px; }
+  .cu-back { padding: 7px 10px; font-size: 11px; }
+  .cu-title { font-size: 13px; }
+  .cu-mode-switch button { padding: 5px 8px; font-size: 11px; }
+  .cu-icon { width: 28px; height: 28px; font-size: 15px; }
+  .cu-save { padding: 7px 12px; font-size: 12px; }
+  .cu-clipbar { top: calc(env(safe-area-inset-top, 0px) + 52px); font-size: 11px; }
+  .cu-clip-btn { padding: 5px 9px; font-size: 11px; }
+}
+
+.cu-scale-read { align-self: center; font-size: 11px; color: rgba(0, 0, 0, .5); white-space: nowrap; }
+body.cu-move #scene { cursor: grab; }
+body.cu-move #scene:active { cursor: grabbing; }
+body.cu-inner #scene { cursor: default; }
+.cu-back:hover { color: #151515; }
+
+.cu-clip-x { padding: 4px 9px; font-size: 16px; line-height: 1; }

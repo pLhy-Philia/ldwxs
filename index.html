@@ -871,6 +871,31 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 .comment-on-work .content { margin: .25rem 0 .4rem; font-size: .92rem; }
 .admin-user-link { text-decoration: none; color: var(--text); }
 .admin-user-link:hover { text-decoration: underline; }
+
+/* 待发布文件：预览、删除、调整顺序 */
+.pending-wrap { margin: .55rem 0 .2rem; }
+.pending-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; margin: 0 0 .35rem; }
+.pending-count { color: var(--text); font-size: .78rem; font-weight: 600; }
+.pending-help { color: var(--muted); font-size: .7rem; }
+.pending-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: .5rem; max-height: 300px; overflow-y: auto; padding: 2px 2px 6px; overscroll-behavior: contain; }
+.pending-file { position: relative; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; background: var(--card); box-shadow: 0 1px 2px rgba(0, 0, 0, .03); }
+.pending-file .thumb { position: relative; height: 92px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--bg-soft); }
+.pending-file .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pending-file .pending-kind { display: flex; flex-direction: column; align-items: center; gap: .2rem; color: var(--text); font-size: .9rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.pending-file .pending-kind small { color: var(--muted); font-size: .62rem; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.pending-file .pending-num { position: absolute; top: 6px; left: 6px; padding: 2px 6px; border-radius: 999px; background: rgba(20, 17, 15, .62); color: #fff; font-size: 10px; line-height: 1.35; font-variant-numeric: tabular-nums; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.pending-file .name { padding: 5px 7px 4px; color: var(--muted); font-size: .67rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pending-file .ops { display: flex; border-top: 1px solid var(--line); }
+.pending-file .ops button { flex: 1; border: 0; background: transparent; color: var(--text); font-size: 13px; line-height: 1.2; padding: 5px 0; min-height: 30px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.pending-file .ops button + button { border-left: 1px solid var(--line-soft); }
+.pending-file .ops button:hover:not(:disabled) { background: var(--accent-soft); }
+.pending-file .ops button:disabled { opacity: .28; cursor: default; }
+.pending-file .ops button[title="移除"] { color: var(--red); }
+.pending-wrap.busy .pending-files { opacity: .55; pointer-events: none; }
+@media (max-width: 480px) {
+  .pending-files { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  .pending-file .thumb { height: 82px; }
+}
 </style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"LuDao文学社","alternateName":"LuDao文学社","url":"https://plhy-philia.github.io/ldwxs/","description":"一个存放文字和照片的地方。可以发帖、传照片，也可以只是看看。"}
@@ -1033,6 +1058,13 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
         <span class="drop-text">选文件，可多选</span>
         <span class="drop-sub">不选就是纯文字 · 单个 ≤ <span data-max-mb>25</span> MB · 相机原片请先导出 JPG</span>
       </label>
+      <div id="pending-wrap" class="pending-wrap" hidden>
+        <div class="pending-head">
+          <span id="pending-count" class="pending-count"></span>
+          <span class="pending-help">点 ↑↓ 调整顺序，✕ 移除</span>
+        </div>
+        <div id="pending-files" class="pending-files"></div>
+      </div>
       <div id="upload-progress" class="progress" hidden>
         <div class="progress-track"><div class="progress-bar"></div></div>
         <span class="progress-pct"></span>
@@ -1616,7 +1648,7 @@ async removeLike(workId, uid) {
 return api(`/rest/v1/likes?work_id=eq.${workId}&user_id=eq.${encodeURIComponent(uid)}`, { method: 'DELETE' });
 },
 async allFiles() {
-return api(`/rest/v1/files?select=id,name,path,size,mime,batch_id,nickname,description,created_at,thumb_path` +
+return api(`/rest/v1/files?select=id,name,path,size,mime,batch_id,nickname,description,created_at,thumb_path,sort_order` +
 `&is_hidden=eq.false&order=created_at.asc&limit=1000`);
 },
 async tags() {
@@ -1644,6 +1676,11 @@ return api(`/rest/v1/files?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE',
 async renameFile(id, name) {
 return api(`/rest/v1/files?id=eq.${encodeURIComponent(id)}`, {
 method: 'PATCH', body: { name }, prefer: 'return=minimal',
+});
+},
+async updateFile(id, patch) {
+return api(`/rest/v1/files?id=eq.${encodeURIComponent(id)}`, {
+method: 'PATCH', body: patch, prefer: 'return=minimal',
 });
 },
 async deleteObject(bucket, path) {
@@ -1910,7 +1947,7 @@ return tp;
 } catch (_) { return null; }
 }
 
-async function uploadOne(file, nickname, description, batchId, onProgress) {
+async function uploadOne(file, nickname, description, batchId, onProgress, sortOrder = null) {
 const ready = await maybeCompress(file);
 const path = `${uuid()}.${extOf(file.name)}`;
 await uploadObject(path, ready, onProgress);
@@ -1923,6 +1960,7 @@ path,
 size: ready.size,
 mime: ready.type || 'application/octet-stream',
 ...(thumbPath ? { thumb_path: thumbPath } : {}),
+...(sortOrder != null && Number.isFinite(Number(sortOrder)) ? { sort_order: Number(sortOrder) } : {}),
 };
 if (batchId) row.batch_id = batchId;
 try {
@@ -2007,9 +2045,22 @@ if (!batchId) return []; // 没有批次的作品（纯文字）不该显示任�
 return (files || []).filter((f) => f.batch_id === batchId);
 }
 
+function fileOrderOf(f) {
+if (!f) return null;
+if (f.sort_order === null || f.sort_order === undefined || f.sort_order === '') return null;
+const n = Number(f.sort_order);
+return Number.isFinite(n) ? n : null;
+}
+
 function sortBatchFiles(files) {
-// 带编号的按编号排（01、02…10），没有编号的（比如「· 现场」）排最后
+// 有 sort_order 的批次按上传/编辑界面调整后的顺序；旧数据沿用按文件名编号排（01、02…10），
+// 没有编号的（比如「· 现场」）排最后
+const anyOrder = (files || []).some((f) => fileOrderOf(f) != null);
 const key = (f) => {
+if (anyOrder) {
+const o = fileOrderOf(f);
+return o == null ? [1, 0, String(f.name || '')] : [0, o, String(f.name || '')];
+}
 const m = String(f.name || '').match(/(\d+)(?=\.[a-z0-9]+$)/i);
 return m ? [0, Number(m[1]), String(f.name)] : [1, 0, String(f.name)];
 };
@@ -3242,13 +3293,87 @@ setBusy(btn, false);
 }
 
 let pendingFiles = [];
+let pendingPreviewUrls = [];
 let uploading = false;
 
+function revokePendingPreviews() {
+for (const u of pendingPreviewUrls) { try { URL.revokeObjectURL(u); } catch (_) { /* 忽略 */ } }
+pendingPreviewUrls = [];
+}
+
+function pendingPreviewKind(f) {
+if (/^image\//i.test(f.type || '')) return 'image';
+return /\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(f.name || '') ? 'image' : 'file';
+}
+
+function pendingKindTile(f) {
+return h('div', { class: 'pending-kind' },
+h('span', {}, extOf(f.name || '').toUpperCase()),
+h('small', {}, fmtSize(f.size || 0)),
+);
+}
+
+function movePendingFile(i, dir) {
+if (uploading) return;
+const j = i + dir;
+if (j < 0 || j >= pendingFiles.length) return;
+const a = pendingFiles[i];
+pendingFiles[i] = pendingFiles[j];
+pendingFiles[j] = a;
+hint('upload-hint', '');
+renderChosen();
+}
+
+function removePendingFile(i) {
+if (uploading) return;
+pendingFiles.splice(i, 1);
+$('#file-input').value = '';
+hint('upload-hint', '');
+renderChosen();
+}
+
+function setPendingBusy(busy) {
+const wrap = $('#pending-wrap');
+if (wrap) wrap.classList.toggle('busy', !!busy);
+}
+
 function renderChosen() {
-const el = $('#upload-hint');
-if (!pendingFiles.length) { el.textContent = ''; return; }
-const names = pendingFiles.slice(0, 2).map((f) => f.name).join('、');
-el.textContent = pendingFiles.length > 2 ? `已选 ${pendingFiles.length} 个文件：${names} 等` : `已选：${names}`;
+const wrap = $('#pending-wrap');
+const box = $('#pending-files');
+const count = $('#pending-count');
+if (!wrap || !box) return;
+box.replaceChildren();
+revokePendingPreviews();
+wrap.hidden = !pendingFiles.length;
+if (count) count.textContent = pendingFiles.length
+? `已选 ${pendingFiles.length} 个文件 · ${fmtSize(pendingFiles.reduce((n, f) => n + (Number(f.size) || 0), 0))}`
+: '';
+if (!pendingFiles.length) return;
+pendingFiles.forEach((f, i) => {
+const kind = pendingPreviewKind(f);
+const num = h('span', { class: 'pending-num' }, String(i + 1).padStart(2, '0'));
+let thumb;
+if (kind === 'image') {
+const url = URL.createObjectURL(f);
+pendingPreviewUrls.push(url);
+const img = h('img', {
+src: url, alt: '', loading: 'lazy',
+onerror: (ev) => { if (ev.currentTarget && ev.currentTarget.parentNode) ev.currentTarget.replaceWith(pendingKindTile(f)); },
+});
+thumb = h('div', { class: 'thumb' }, num, img);
+} else {
+thumb = h('div', { class: 'thumb' }, num, pendingKindTile(f));
+}
+box.append(h('div', { class: 'pending-file' },
+thumb,
+h('div', { class: 'name', title: f.name || '' }, f.name || '未命名文件'),
+h('div', { class: 'ops' },
+h('button', { type: 'button', title: '前移', 'aria-label': `前移 ${f.name || '文件'}`, disabled: uploading || i === 0, onclick: () => movePendingFile(i, -1) }, '↑'),
+h('button', { type: 'button', title: '后移', 'aria-label': `后移 ${f.name || '文件'}`, disabled: uploading || i === pendingFiles.length - 1, onclick: () => movePendingFile(i, 1) }, '↓'),
+h('button', { type: 'button', title: '移除', 'aria-label': `移除 ${f.name || '文件'}`, disabled: uploading, onclick: () => removePendingFile(i) }, '✕'),
+),
+));
+});
 }
 
 function setProgress(ratio) {
@@ -3290,6 +3415,7 @@ return;
 }
 
 uploading = true;
+setPendingBusy(true);
 setBusy(btn, true, '发布中…');
 hint('upload-hint', '');
 const queue = pendingFiles.slice();
@@ -3298,7 +3424,7 @@ let done = 0;
 try {
 for (let i = 0; i < queue.length; i++) {
 const file = queue[i];
-await uploadOne(file, state.user.nickname, '', batchId, (p) => setProgress((i + p) / queue.length));
+await uploadOne(file, state.user.nickname, '', batchId, (p) => setProgress((i + p) / queue.length), i);
 pendingFiles = pendingFiles.filter((f) => f !== file);
 done++;
 setProgress((i + 1) / queue.length);
@@ -3329,6 +3455,7 @@ hint('upload-hint', done
 toast(done ? `附件传了 ${done} 个，发布失败` : '发布失败：' + friendlyError(err), 'bad');
 } finally {
 uploading = false;
+setPendingBusy(false);
 setBusy(btn, false);
 renderChosen();
 setTimeout(() => { $('#upload-progress').hidden = true; }, 1200);
@@ -3349,6 +3476,7 @@ if (!merged.some((x) => x.name === f.name && x.size === f.size)) merged.push(f);
 if (merged.length > MAX_FILES) hint('upload-hint', `一次最多 ${MAX_FILES} 个文件`, 'bad');
 else hint('upload-hint', '');
 pendingFiles = merged.slice(0, MAX_FILES);
+input.value = '';
 renderChosen();
 };
 
@@ -3579,9 +3707,14 @@ path: file.path,
 size: file.size || 0,
 mime: file.mime || 'image/jpeg',
 batch_id: editingBatch,
+sort_order: i,
 });
-} else if (file.name !== wantName) {
-await DB.renameFile(file.id, wantName).catch(() => {});
+} else {
+const patch = { sort_order: i };
+if (file.name !== wantName) patch.name = wantName;
+if (fileOrderOf(file) !== i || file.name !== wantName) {
+await DB.updateFile(file.id, patch).catch(() => {});
+}
 }
 }
 await applyEditCollection(editingId);
