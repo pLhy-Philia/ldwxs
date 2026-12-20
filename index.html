@@ -318,6 +318,9 @@ input:focus, textarea:focus {
   font-size: .8rem; color: var(--muted);
 }
 .footer p { margin: 0; }
+.footer-credit { flex: 1 1 100%; display: grid; gap: .25rem; padding-top: .65rem; border-top: 1px solid var(--line); color: var(--muted); line-height: 1.55; }
+.footer-credit a { color: var(--muted); text-underline-offset: 3px; }
+.footer-credit a:hover { color: var(--text); }
 .link { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: .8rem; cursor: pointer; text-decoration: underline; }
 
 /* ===== 浮层 ===== */
@@ -1167,8 +1170,13 @@ a.post-author:hover { text-decoration: none; background: var(--accent-soft); }
 </main>
 
 <footer class="footer">
-  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">202612151327</span></p>
+  <p>© <span id="year"></span> LuDao文学社 · 文字与影像 · <span class="build">20261220a</span></p>
   <button class="link" type="button" id="admin-btn">管理</button>
+  <div class="footer-credit">
+    <p>produced by plhy-Philia</p>
+    <p>访问兄弟网站：<a href="https://plhy-philia.github.io/rockguessr/" target="_blank" rel="noopener">rockguessr地科图寻&amp;题库</a></p>
+    <p>联系制作者：<a href="mailto:eco22019@qq.com">eco22019@qq.com</a></p>
+  </div>
 </footer>
 
 <div id="batch-view" class="batch-view" hidden>
@@ -1282,7 +1290,7 @@ const MAX_FILES = 200;
 
 // 自检信息（?debug=1 时显示在屏幕底部）
 const DIAG = (window.__diag = {
-  build: '202612151327',
+  build: '20261220a',
   events: false,
   tags: -1,
   user: null,
